@@ -228,6 +228,16 @@ function wakeBrief(opts = {}) {
       writeFileSync(pp, '') // 只给下一份简报看一次
     }
   } catch { /* 读不到就算了 */ }
+  // 本地扩展（如私密的体感简报）留下的单行文字：只出现在下一份醒来简报里一次
+  let localBrief = ''
+  try {
+    const lb = join(MIND, 'local_brief.txt')
+    if (existsSync(lb)) {
+      const raw = readFileSync(lb, 'utf8').trim()
+      if (raw) localBrief = raw
+      writeFileSync(lb, '')
+    }
+  } catch { /* 可选本地简报没有就算了 */ }
   const lines = []
   let promisesLine = ''
   // 星图只是选装：读不到它时，心/身体简报照样要出来（之前这里直接 return '' 把三样一起吞了）
@@ -246,6 +256,7 @@ function wakeBrief(opts = {}) {
   lines.push(rulesBrief())
   if (promisesLine) lines.push(promisesLine)
   if (taleLine) lines.push(taleLine)
+  if (localBrief) lines.push(localBrief)
   if (q.quiet) {
     // 平稳时压缩：铁律 + 约定 + 一行状态；星图细节/念头簇/神经电/展开的心与身体都省掉
     lines.push(q.line)
