@@ -1,0 +1,5 @@
+﻿# 小澜的心脑插件 bundle 补丁：只插入自己的一行
+- insert:
+    - id: dsh-xiaolan-brain
+      name: dsh-xiaolan-brain
+      config: {}

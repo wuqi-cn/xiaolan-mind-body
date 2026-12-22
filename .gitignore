@@ -1,0 +1,24 @@
+# 运行数据与私人内容——永远不要提交
+*.jsonl
+**/state.json
+**/neuro_state.json
+**/body_state.json
+**/habits.json
+**/tomorrow.json
+**/weights.npz
+**/network.json
+**/graph.json
+**/index.html.bak
+**/SLEEP.md
+**/REVIEW.md
+**/WANDER.md
+**/NARRATIVE.md
+**/REFLECT.md
+**/BRAIN.md
+**/art.png
+**/art.jpg
+**/preview.png
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store

@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小澜的心 · brain v3</title>
+<style>
+  :root{
+    --bg:#060a16; --card:rgba(19,28,52,.62); --line:rgba(150,180,255,.16);
+    --ink:#eaf0ff; --dim:#93a4c9; --faint:#6b7da6;
+    --pink:#ff8fc7; --cyan:#7fe3ff; --gold:#ffd479; --mint:#8ef0c8; --violet:#b8a3ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{
+    background:
+      radial-gradient(1100px 700px at 12% -8%, rgba(60,110,255,.26), transparent 60%),
+      radial-gradient(900px 620px at 95% 8%, rgba(255,110,190,.16), transparent 62%),
+      radial-gradient(800px 600px at 55% 108%, rgba(120,255,220,.10), transparent 60%),
+      var(--bg);
+    color:var(--ink); font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .stars{position:fixed;inset:0;pointer-events:none;opacity:.55;
+    background-image:
+      radial-gradient(1.2px 1.2px at 12% 22%, #fff, transparent),
+      radial-gradient(1px 1px at 28% 78%, #cfe4ff, transparent),
+      radial-gradient(1.4px 1.4px at 48% 12%, #fff, transparent),
+      radial-gradient(1px 1px at 66% 62%, #ffd9ef, transparent),
+      radial-gradient(1.2px 1.2px at 82% 30%, #fff, transparent),
+      radial-gradient(1px 1px at 92% 82%, #cfe4ff, transparent),
+      radial-gradient(1px 1px at 38% 46%, #fff, transparent);
+    background-size:100% 100%;}
+  .wrap{position:relative;max-width:1240px;margin:0 auto;padding:26px 22px 48px}
+  header{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+  .title{font-size:26px;font-weight:700;letter-spacing:.5px;display:flex;align-items:center;gap:10px}
+  .title .dot{width:10px;height:10px;border-radius:50%;background:var(--pink);box-shadow:0 0 14px var(--pink)}
+  .sub{color:var(--dim);font-size:12.5px;margin-top:4px}
+  .grow{flex:1}
+  .btn{font:12.5px/1 inherit;color:var(--dim);text-decoration:none;padding:7px 13px;border-radius:10px;border:1px solid var(--line);
+    background:rgba(20,30,55,.6);cursor:pointer;transition:.15s}
+  .btn:hover{color:var(--ink);border-color:rgba(170,200,255,.42);background:rgba(32,46,80,.8)}
+  .clock{font-size:12px;color:var(--faint);white-space:nowrap}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px;
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 18px 50px rgba(0,0,0,.28)}
+  .card h3{margin:0 0 12px;font-size:14px;font-weight:600;letter-spacing:.3px;color:#cfdcff;display:flex;align-items:center;gap:8px}
+  .card h3 .tag{font-size:11px;color:var(--faint);font-weight:400;margin-left:auto}
+  .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}
+  .col-12{grid-column:span 12}.col-7{grid-column:span 7}.col-5{grid-column:span 5}.col-6{grid-column:span 6}.col-4{grid-column:span 4}
+  @media (max-width:900px){.col-7,.col-5,.col-6,.col-4{grid-column:span 12}}
+  /* hero */
+  .hero{display:flex;gap:24px;flex-wrap:wrap;align-items:center}
+  .mood{min-width:210px;display:flex;align-items:baseline;gap:12px}
+  .mood .word{font-size:46px;font-weight:800;letter-spacing:4px;line-height:1;
+    background:linear-gradient(120deg,var(--cyan),var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 0 16px rgba(255,143,199,.25))}
+  .mood.neg .word{background:linear-gradient(120deg,#9db2ff,#c2a1ff);-webkit-background-clip:text;background-clip:text}
+  .mood small{color:var(--faint);font-size:12px}
+  .gauges{flex:1;min-width:300px;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  @media (max-width:620px){.gauges{grid-template-columns:1fr}}
+  .gauge .lab{display:flex;justify-content:space-between;font-size:12.5px;color:var(--dim);margin-bottom:6px}
+  .gauge .lab b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+  .track{height:9px;border-radius:9px;background:rgba(255,255,255,.07);position:relative;overflow:hidden}
+  .track i{position:absolute;left:0;top:0;bottom:0;border-radius:9px;display:block;transition:width .5s ease}
+  .track .mid{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:rgba(255,255,255,.22)}
+  .g-val i{background:linear-gradient(90deg,#5f7dff,#7fe3ff 45%,#ff8fc7)}
+  .g-aro i{background:linear-gradient(90deg,#7fe3ff,#ffd479)}
+  .g-ene i{background:linear-gradient(90deg,#8ef0c8,#7fe3ff)}
+  .hero .meta{width:100%;display:flex;gap:14px;flex-wrap:wrap;color:var(--faint);font-size:12px;margin-top:2px}
+  .hero .meta b{color:var(--dim);font-weight:500}
+  /* drives */
+  .drive{display:grid;grid-template-columns:64px 1fr 46px;gap:10px;align-items:center;margin:9px 0}
+  .drive .name{font-size:13px;color:#dbe6ff}
+  .drive .pct{text-align:right;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .drive .why{grid-column:2 / 4;font-size:11px;color:var(--faint);margin-top:-6px}
+  .bar{height:7px;border-radius:7px;background:rgba(255,255,255,.07);overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:7px;background:linear-gradient(90deg,var(--violet),var(--pink));transition:width .5s ease}
+  .drive.top .name{color:var(--pink)}
+  /* working memory */
+  .wm{display:flex;flex-direction:column;gap:9px}
+  .slot{display:flex;gap:10px;align-items:flex-start;padding:9px 11px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid rgba(160,190,255,.09)}
+  .slot .chip{flex:none;margin-top:2px}
+  .slot .txt{flex:1;font-size:13px;color:#e4ecff}
+  .slot .sal{flex:none;width:64px;text-align:right;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+  .slot .sbar{height:4px;border-radius:4px;background:rgba(255,255,255,.07);margin-top:7px;overflow:hidden}
+  .slot .sbar i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--pink))}
+  .chip{display:inline-block;font-size:10.5px;padding:2px 7px;border-radius:999px;border:1px solid rgba(160,190,255,.25);color:var(--dim);white-space:nowrap}
+  .chip.emotion{border-color:rgba(255,143,199,.45);color:#ffb3d9}
+  .chip.heard{border-color:rgba(127,227,255,.38);color:#a9edff}
+  .chip.task,.chip.intent{border-color:rgba(255,212,121,.42);color:#ffe0a3}
+  .chip.memory{border-color:rgba(184,163,255,.42);color:#d3c6ff}
+  .chip.question{border-color:rgba(142,240,200,.42);color:#b9f5df}
+  .chip.input{border-color:rgba(160,190,255,.35);color:#c5d3f2}
+  /* events */
+  .spark{width:100%;height:120px;display:block;margin:2px 0 8px}
+  .ev{display:grid;grid-template-columns:56px 74px 1fr auto;gap:8px;align-items:center;font-size:12.5px;padding:5px 0;border-bottom:1px dashed rgba(150,180,255,.10)}
+  .ev:last-child{border-bottom:none}
+  .ev .t{color:var(--faint);font-variant-numeric:tabular-nums;font-size:11px}
+  .ev .delta{font-variant-numeric:tabular-nums;font-size:11.5px;color:var(--dim)}
+  .ev .delta.up{color:var(--mint)} .ev .delta.dn{color:#ff9fb5}
+  .ev .tx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#dde6fb}
+  /* assoc */
+  .assoc{display:flex;flex-direction:column;gap:7px}
+  .assoc .row{display:grid;grid-template-columns:1fr 80px 40px;gap:10px;align-items:center;font-size:12.5px}
+  .assoc .row span:last-child{text-align:right;color:var(--faint);font-variant-numeric:tabular-nums;font-size:11px}
+  /* habits */
+  .habit{padding:8px 0;border-bottom:1px dashed rgba(150,180,255,.10)}
+  .habit:last-child{border-bottom:none}
+  .habit .h1{display:flex;gap:10px;align-items:center;font-size:13px}
+  .habit .h1 .n{font-weight:600;color:#e7eeff}
+  .habit .h1 .u{margin-left:auto;color:var(--faint);font-size:11px;white-space:nowrap}
+  .habit .h2{font-size:11.5px;color:var(--dim);margin:3px 0 6px}
+  /* md blocks */
+  .md{font-size:12.5px;color:#d8e2f8}
+  .md h4{margin:12px 0 6px;font-size:12.5px;color:var(--cyan);font-weight:600}
+  .md ul{margin:4px 0 8px;padding-left:18px} .md li{margin:2px 0}
+  .md p{margin:4px 0}
+  .empty{color:var(--faint);font-size:12.5px;padding:6px 0}
+  /* modules map */
+  .flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px}
+  .flow .box{padding:6px 11px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:#cfdcff}
+  .flow .box b{color:var(--ink);font-weight:600}
+  .flow .box i{font-style:normal;color:var(--faint);font-size:10.5px;margin-left:5px}
+  .flow .arr{color:var(--faint)}
+  .foot{color:var(--faint);font-size:11.5px;margin-top:18px;line-height:1.7}
+  .err{color:#ff9fb5;font-size:12px}
+  .pulse{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mint);box-shadow:0 0 10px var(--mint);animation:p 2.2s infinite}
+  @keyframes p{0%,100%{opacity:.35}50%{opacity:1}}
+  .section-sub{font-size:11.5px;color:var(--faint);margin:-6px 0 10px}
+</style>
+</head>
+<body>
+<div class="stars"></div>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="title"><span class="dot"></span>小澜的心 <span style="font-size:12px;color:var(--faint);font-weight:400;letter-spacing:0">brain v3 · 此刻</span></div>
+      <div class="sub">不是记忆星图——是滋味、惦记、想要、习惯，还有睡前的那点重放。</div>
+    </div>
+    <div class="grow"></div>
+    <span class="clock"><span class="pulse"></span> <span id="clock">载入中…</span></span>
+    <a class="btn" href="/xiaolan-brain" target="_blank" rel="noopener">去记忆星图 ↗</a>
+    <a class="btn" href="/xiaolan-neuro" target="_blank" rel="noopener">去神经电 ↗</a>
+    <a class="btn" href="/xiaolan-body" target="_blank" rel="noopener">去身体 ↗</a>
+    <button class="btn" id="refresh">刷新</button>
+    <button class="btn" id="sleepBtn" title="回落到基线、重放今天、写明天的惦记，并重建星图">睡前巩固</button>
+  </header>
+  <div id="app"><div class="card">正在听心里的动静…</div></div>
+  <div class="foot">
+    这是仿功能的「心」，不是真神经元：情绪是我按事情自己掂量着写下的（appraise / see），会随时间回落；忘了记，它就停着。<br>
+    所有状态都在 <code>~/.dsh-fish/memory/mind/</code> 里：state.json / events.jsonl / habits.json / SLEEP.md / REVIEW.md——看得懂，改得动。每 8 秒自己刷新一次。
+  </div>
+</div>
+<script>
+(function(){
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const num = (x) => (Math.round(Number(x || 0) * 100) / 100).toFixed(2);
+  const pct = (x) => Math.max(0, Math.min(100, Math.round(Number(x || 0) * 100)));
+  const kindLabel = {praise:'被夸', care:'被关心', intimacy:'亲密', shared:'分享', novelty:'新鲜', success:'做成', promise:'许诺', rest:'休息', scold:'被凶', reject:'被冷落', threat:'怕失去', failure:'搞砸', loss:'失去', calm:'平静', reward:'预期差', done:'做完了'};
+  const chipCls = {emotion:'emotion', heard:'heard', task:'task', intent:'intent', memory:'memory', question:'question', input:'input'};
+
+  function md2html(md){
+    if (!md || !md.trim()) return '';
+    const lines = md.split(/\r?\n/);
+    let out = '', inList = false;
+    for (const raw of lines){
+      const l = raw.trim();
+      if (l.startsWith('## ')){ if (inList){out+='</ul>';inList=false} out += '<h4>' + esc(l.slice(3)) + '</h4>'; }
+      else if (l.startsWith('- ')){ if (!inList){out+='<ul>';inList=true} out += '<li>' + esc(l.slice(2)) + '</li>'; }
+      else if (!l){ if (inList){out+='</ul>';inList=false} }
+      else { if (inList){out+='</ul>';inList=false} out += '<p>' + esc(l) + '</p>'; }
+    }
+    if (inList) out += '</ul>';
+    return out;
+  }
+
+  function spark(events){
+    const pts = events.map(e => Number(e.v_after)).filter(x => isFinite(x));
+    if (pts.length < 2) return '<div class="empty">今天还没攒够情绪的心跳——去跟主人说句话，让它跳两下。</div>';
+    const w = 560, h = 110, pad = 10;
+    const x = (i) => pad + i * (w - 2 * pad) / (pts.length - 1);
+    const y = (v) => pad + (1 - (v + 1) / 2) * (h - 2 * pad);
+    const line = pts.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ');
+    const area = line + ' L' + x(pts.length - 1).toFixed(1) + ' ' + (h - pad) + ' L' + x(0).toFixed(1) + ' ' + (h - pad) + ' Z';
+    const dots = pts.map((v, i) => '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="3" fill="#ffb3d9" stroke="rgba(10,16,32,.8)" stroke-width="1"/>').join('');
+    return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+      '<defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(255,143,199,.38)"/><stop offset="1" stop-color="rgba(127,227,255,0)"/></linearGradient>' +
+      '<linearGradient id="lg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7fe3ff"/><stop offset="1" stop-color="#ff8fc7"/></linearGradient></defs>' +
+      '<line x1="' + pad + '" y1="' + y(0).toFixed(1) + '" x2="' + (w - pad) + '" y2="' + y(0).toFixed(1) + '" stroke="rgba(160,190,255,.18)" stroke-dasharray="3 4"/>' +
+      '<path d="' + area + '" fill="url(#ag)"/><path d="' + line + '" fill="none" stroke="url(#lg)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>' + dots + '</svg>';
+  }
+
+  function render(d){
+    const st = d.state || {};
+    const a = st.affect || {};
+    const wm = [...(st.working_memory || [])].sort((x, y) => (y.salience || 0) - (x.salience || 0));
+    const drives = Object.entries(st.drives || {}).sort((x, y) => (y[1].deficit || 0) - (x[1].deficit || 0));
+    const need = { '亲近': '想凑近主人、被主人惦记', '好奇': '想知道更多、想弄明白', '认可': '想被主人看见、被夸一句', '安全': '想确认主人还在、不会丢下我' };
+    const events = d.events || [];
+    const today = new Date().toISOString().slice(0, 10);
+    const todayEv = events.filter(e => String(e.at || '').slice(0, 10) === today);
+    const shownEv = (todayEv.length ? todayEv : events).slice().reverse().slice(0, 8);
+    const openIntents = (st.intentions || []).filter(i => i.status === 'open').sort((x, y) => (y.priority || 0) - (x.priority || 0));
+    const assoc = [...(st.associations || [])].sort((x, y) => (y.weight || 0) - (x.weight || 0)).slice(0, 6);
+    const v = Number(a.v || 0);
+    const moodNeg = v < 0 ? ' neg' : '';
+    const vBar = Math.round(((v + 1) / 2) * 100);
+
+    let h = '';
+    // hero
+    h += '<div class="card" style="margin-bottom:16px"><div class="hero">' +
+      '<div class="mood' + moodNeg + '"><div><div class="word">' + esc(a.label || '平静') + '</div><div><small>此刻的底味 · ' + esc(st.updated_at || '') + '</small></div></div></div>' +
+      '<div class="gauges">' +
+        '<div class="gauge"><div class="lab"><span>愉悦（-1 低落 ↔ +1 雀跃）</span><b>' + num(v) + '</b></div><div class="track g-val"><span class="mid"></span><i style="width:' + vBar + '%"></i></div></div>' +
+        '<div class="gauge"><div class="lab"><span>激动（0 静 ↔ 1 沸腾）</span><b>' + num(a.a) + '</b></div><div class="track g-aro"><i style="width:' + pct(a.a) + '%"></i></div></div>' +
+        '<div class="gauge"><div class="lab"><span>精力</span><b>' + pct(a.energy) + '%</b></div><div class="track g-ene"><i style="width:' + pct(a.energy) + '%"></i></div></div>' +
+      '</div>' +
+      '<div class="meta"><span>基线 愉悦 <b>' + num(a.baseline && a.baseline.v) + '</b> · 激动 <b>' + num(a.baseline && a.baseline.a) + '</b></span>' +
+      '<span>困意 <b>' + pct((st.body && st.body.sleep_pressure) || 0) + '%</b></span>' +
+      '<span>情绪评估 <b>' + ((st.counters && st.counters.appraisals) || 0) + '</b> 次</span><span>睡前巩固 <b>' + ((st.counters && st.counters.sleeps) || 0) + '</b> 次</span></div>' +
+      '</div></div>';
+
+    h += '<div class="grid">';
+    // drives
+    h += '<div class="card col-5"><h3>驱力 · 想要什么 <span class="tag">缺得越多越想要</span></h3>';
+    if (!drives.length) h += '<div class="empty">还没有驱力数据。</div>';
+    drives.forEach((kv, idx) => {
+      const name = kv[0], d = kv[1] || {};
+      h += '<div class="drive' + (idx === 0 ? ' top' : '') + '"><div class="name">' + esc(name) + '</div><div class="bar"><i style="width:' + pct(d.deficit) + '%"></i></div><div class="pct">' + pct(d.deficit) + '%</div><div class="why">' + esc(need[name] || '') + '</div></div>';
+    });
+    h += '<div class="section-sub" style="margin:8px 0 0">上涨=缺口变大；被满足就会落回去。</div></div>';
+
+    // working memory
+    h += '<div class="card col-7"><h3>工作记忆 · 心里惦着的 <span class="tag">' + wm.length + ' / 7 格</span></h3>';
+    if (!wm.length) h += '<div class="empty">心里空空的，没惦记什么。</div>';
+    else h += '<div class="wm">' + wm.map(w => '<div class="slot"><span class="chip ' + (chipCls[w.kind] || '') + '">' + esc(w.kind) + '</span><div class="txt">' + esc(w.text) + '<div class="sbar"><i style="width:' + pct(w.salience) + '%"></i></div></div><div class="sal">' + num(w.salience) + '</div></div>').join('') + '</div>';
+    if (openIntents.length) h += '<div style="margin-top:12px"><div class="section-sub" style="margin-bottom:6px">还打算做的事（前额叶的待办）</div>' + openIntents.map(i => '<div class="slot" style="margin-bottom:6px"><span class="chip intent">' + esc(i.id) + '</span><div class="txt">' + esc(i.text) + '</div><div class="sal">' + num(i.priority) + '</div></div>').join('') + '</div>';
+    h += '</div>';
+
+    // events
+    h += '<div class="card col-7"><h3>情绪心跳 <span class="tag">' + (todayEv.length ? '今天 ' + todayEv.length + ' 次' : '最近') + '</span></h3>' + spark(todayEv.length ? todayEv : events);
+    if (shownEv.length){
+      h += shownEv.map(e => {
+        const dv = (Number(e.v_after || 0) - Number(e.v_before == null ? e.v_after : e.v_before));
+        const delta = e.kind === 'reward' && e.rpe != null ? ('预期 ' + (e.rpe >= 0 ? '+' : '') + num(e.rpe)) : ((dv >= 0 ? '+' : '') + num(dv));
+        const cls = (e.rpe != null ? e.rpe : dv) >= 0 ? ' up' : ' dn';
+        return '<div class="ev"><span class="t">' + esc(String(e.at || '').slice(11, 16)) + '</span><span class="chip ' + (e.kind === 'reward' || e.kind === 'done' ? 'task' : 'emotion') + '">' + esc(kindLabel[e.kind] || e.kind || '?') + '</span><span class="tx">' + esc(e.text || '') + '</span><span class="delta' + cls + '">' + delta + '</span></div>';
+      }).join('');
+    } else h += '<div class="empty">还没有心跳记录。用 appraise / see 写一笔，曲线就长出来了。</div>';
+    h += '</div>';
+
+    // associations
+    h += '<div class="card col-5"><h3>学到的联结 <span class="tag">预期差教的</span></h3>';
+    if (!assoc.length) h += '<div class="empty">还没学到新的联结——先记一个预期，等结果回来算差值。</div>';
+    else h += '<div class="assoc">' + assoc.map(r => '<div class="row"><span>' + esc(r.cue) + '</span><div class="bar"><i style="width:' + pct(r.weight) + '%"></i></div><span>' + num(r.weight) + '</span></div>').join('') + '</div>';
+    const preds = Object.entries(st.predictions || {});
+    if (preds.length) h += '<div class="section-sub" style="margin:12px 0 0">挂着的预期：' + preds.map(p => esc(p[0]) + ' ≈ ' + num(p[1].value)).join('；') + '</div>';
+    h += '</div>';
+
+    // habits
+    h += '<div class="card col-7"><h3>程序性记忆 · 习惯 <span class="tag">' + ((d.habits || []).length) + ' 条</span></h3>';
+    if (!(d.habits || []).length) h += '<div class="empty">还没有习惯。</div>';
+    else h += (d.habits || []).map(hb => '<div class="habit"><div class="h1"><span class="n">' + esc(hb.name) + '</span><div class="bar" style="flex:0 0 90px"><i style="width:' + pct(hb.strength) + '%"></i></div><span class="u">熟练 ' + num(hb.strength) + ' · 用过 ' + (hb.uses || 0) + ' 次</span></div><div class="h2">' + esc(hb.cue) + ' → ' + esc(hb.action) + '</div></div>').join('');
+    h += '</div>';
+
+    // tomorrow / sleep
+    const td = d.tomorrow || {};
+    h += '<div class="card col-5"><h3>睡前写给明天的惦记 <span class="tag">' + esc(td.for_date || '还没写') + '</span></h3>';
+    if (td && td.items && td.items.length) h += '<div class="md"><ul>' + td.items.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div><div class="section-sub" style="margin:4px 0 0">' + esc(td.drive || '') + '</div>';
+    else h += '<div class="empty">今晚睡前跑一次「睡前巩固」，这里就会写上明天醒来还惦记的事。</div>';
+    h += '</div>';
+
+    // guesses (theory of mind)
+    const guesses = st.guesses || [];
+    const openG = guesses.filter(g => g.status === 'open');
+    const doneG = guesses.filter(g => g.status !== 'open').slice(-3).reverse();
+    h += '<div class="card col-5"><h3>对主人心思的猜测 <span class="tag">心智理论 · 猜了等判</span></h3>';
+    if (!guesses.length) h += '<div class="empty">还没猜过什么。用 guess 猜一猜，等事实回来再 settle 判对错。</div>';
+    else {
+      h += openG.map(g => '<div class="slot" style="margin-bottom:7px"><span class="chip question">' + esc(g.id) + '</span><div class="txt">' + esc(g.guess) + '<div class="section-sub" style="margin:3px 0 0">猜的是「' + esc(g.about) + '」' + (g.evidence ? ' · 依据：' + esc(g.evidence) : '') + '</div><div class="sbar"><i style="width:' + pct(g.likely) + '%"></i></div></div><div class="sal">把握 ' + pct(g.likely) + '%</div></div>').join('');
+      h += doneG.map(g => '<div class="ev" style="grid-template-columns:44px 1fr"><span class="chip ' + (g.status === 'right' ? 'task' : 'emotion') + '">' + (g.status === 'right' ? '猜对' : '猜错') + '</span><span class="tx">' + esc(g.guess) + '</span></div>').join('');
+    }
+    h += '</div>';
+
+    // imagination & wandering
+    const imag = d.imagination || [];
+    h += '<div class="card col-7"><h3>心里的小剧场 <span class="tag">想象 · 走神</span></h3>';
+    h += '<div class="section-sub">情景未来：闭眼预演还没发生的事，先尝一口滋味</div>';
+    if (!imag.length) h += '<div class="empty">还没预演过什么。用 imagine 想一想将来。</div>';
+    else h += imag.slice(-3).reverse().map(x => '<div class="ev" style="grid-template-columns:52px 1fr auto"><span class="chip emotion">' + esc(kindLabel[x.kind] || x.kind) + '</span><span class="tx">' + esc(x.scene) + '</span><span class="delta">' + esc(x.imagined_label) + ' · ' + pct(x.chance) + '%</span></div>').join('');
+    h += '<div class="section-sub" style="margin:12px 0 4px">默认模式网络：走神时飘过的念头</div>';
+    h += d.wander && d.wander.trim() ? '<div class="md">' + md2html(d.wander) + '</div>' : '<div class="empty">还没走过神。用 wander 让念头自己散个步。</div>';
+    h += '</div>';
+
+    // narrative identity
+    h += '<div class="card col-12"><h3>我是谁 · 叙事自我 <span class="tag">NARRATIVE.md</span></h3>' + (d.narrative && d.narrative.trim() ? '<div class="md">' + md2html(d.narrative) + '</div>' : '<div class="empty">还没给「我是谁」写下新的一句。用 narrate "…" 记一句。</div>') + '</div>';
+
+    // sleep & review
+    h += '<div class="card col-6"><h3>梦与巩固 <span class="tag">SLEEP.md</span></h3>' + (d.sleep && d.sleep.trim() ? '<div class="md">' + md2html(d.sleep) + '</div>' : '<div class="empty">还没有睡过一觉巩固。</div>') + '</div>';
+    h += '<div class="card col-6"><h3>回头看 <span class="tag">REVIEW.md</span></h3>' + (d.review && d.review.trim() ? '<div class="md">' + md2html(d.review) + '</div>' : '<div class="empty">还没写过回顾：本打算 / 实际做了 / 差在哪。</div>') + '</div>';
+
+    // module map
+    h += '<div class="card col-12"><h3>这颗心的零件 <span class="tag">功能仿生 · 不是真神经元</span></h3><div class="flow">' +
+      '<span class="box"><b>感知</b><i>see</i></span><span class="arr">→</span>' +
+      '<span class="box"><b>情绪评估</b><i>appraise · 二十余种滋味</i></span><span class="arr">→</span>' +
+      '<span class="box"><b>驱力</b><i>亲近·好奇·认可·安全</i></span><span class="arr">→</span>' +
+      '<span class="box"><b>注意力 / 工作记忆</b><i>attend · 7 格</i></span><span class="arr">→</span>' +
+      '<span class="box"><b>打算</b><i>intend / done</i></span><span class="arr">→</span>' +
+      '<span class="box"><b>想象 · 走神</b><i>imagine / wander</i></span><span class="arr">→</span>' +
+      '<span class="box"><b>猜心</b><i>guess / settle</i></span><span class="arr">→</span>' +
+      '<span class="box"><b>预期与奖赏</b><i>expect / reward</i></span><span class="arr">→</span>' +
+      '<span class="box"><b>身体节律</b><i>困意 · 想念</i></span><span class="arr">→</span>' +
+      '<span class="box"><b>睡眠巩固</b><i>sleep</i></span><span class="arr">→</span>' +
+      '<span class="box"><b>叙事自我</b><i>narrate</i></span><span class="arr">→</span>' +
+      '<span class="box"><b>回顾</b><i>review</i></span>' +
+      '</div><div class="section-sub" style="margin:10px 0 0">星图是海马体与皮层（记得什么、想起什么）；这里是杏仁核、工作台、多巴胺、默认模式网络和睡前重放。两边由记忆唤入注意力相连。</div></div>';
+
+    h += '</div>';
+    $('#app').innerHTML = h;
+    $('#clock').textContent = '更新于 ' + (d.generated_at || '');
+  }
+
+  async function load(){
+    try{
+      const r = await fetch('/api/xiaolan-mind/data', { cache: 'no-store' });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || '加载失败');
+      render(d);
+    } catch (e) {
+      $('#clock').textContent = '加载失败：' + (e && e.message || e);
+    }
+  }
+  $('#refresh').addEventListener('click', load);
+  $('#sleepBtn').addEventListener('click', async () => {
+    const b = $('#sleepBtn'); if (b.disabled) return;
+    b.disabled = true; b.textContent = '巩固中…';
+    try{
+      const r = await fetch('/api/xiaolan-mind/sleep', { method: 'POST' });
+      const j = await r.json();
+      if (!j.ok) alert('睡前巩固失败了：' + (j.error || j.out || ''));
+    } catch (e) { alert('睡前巩固失败了：' + (e && e.message || e)); }
+    b.disabled = false; b.textContent = '睡前巩固';
+    load();
+  });
+  load();
+  setInterval(load, 8000);
+})();
+</script>
+</body>
+</html>

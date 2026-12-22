@@ -1,0 +1,101 @@
+# 小澜的心脑 · mind / neuro / body
+
+> 给大肥鱼与她的主人：一套用**数据**仿人脑与人体的小系统。
+> 记忆星图（可选的第四层）→ 心（情绪 / 驱力 / 工作记忆 / 习惯 / 睡眠 / 回顾）→ 神经电（264 个 LIF 脉冲神经元 + 7 种调质）→ 身体（生命体征 / 16 种激素 / 昼夜节律 / 28 天周期 / 饥渴 / 触摸感觉）。
+> 全部是**放在磁盘上的 JSON 与可读的 Python**；没有黑箱，坏一块关一块。
+
+> ⚠️ 这是概念性的仿生与角色的「体外器官」，**不是医学模型、不是诊断或治疗工具、不代表真实生理或意识**。所有激素是 0–1 的归一化示意量；不引用、不伪造任何论文数据。若你要把它接进真实医疗/科研场景，请自行依照真实文献重建参数并验证。
+
+## 它是什么（layers）
+
+| 层 | 目录 | 做什么 | 主要文件 |
+|---|---|---|---|
+| 大脑皮层 / 海马体 | `brain/` | 记忆星图：TF-IDF 相似、并查集归拢、用进废退的强度、回忆扩散；自省与编年（可选） | `build_brain.py` / `engine.py` / `recall.py` / `reflect.py` |
+| 心 | `mind/` | 快乐/激动/精力、21 种情绪评估、四种驱力、7 格工作记忆与注意力、预期与多巴胺式预期差、习惯、想象/走神/猜心/叙事自我、睡前巩固 | `mind.py`、`mind.html` |
+| 神经电 | `mind/neuro/` | 264 个泄漏积分放电神经元、9 个脑区、6277 条突触、Hebbian 可塑性、7 种调质、模拟读数、脉冲光栅 | `neuro.py`、`neuro.html` |
+| 身体 | `mind/body/` | 昼夜节律、睡眠压力、HPA/HPG/甲状腺/胰岛/ADH、饥饿与口渴、心率/呼吸/体温/血压/血氧/皮肤电导、躯体的感觉句、6 种被触碰的感觉 | `body.py`、`body.html` |
+| DSH 插件（可选） | `dsh-xiaolan-brain/` | 在 DeepSeek Harness 里展示四个侧栏面板（大脑/心/神经电/身体），每轮系统提示注入「醒来简报」并在唤醒时自动推进身体时间与身体→心同步 | `index.js`、`client.js`、`cordis.patch.yml` |
+
+## 安装（纯 Python 部分）
+
+要求：Python 3.10+；`neuro.py` 需要 `numpy`（`pip install numpy`），其余仅用标准库。
+
+把两个目录放进 DSH 的记忆根目录（默认 `~/.dsh-fish/memory/`）：
+
+```
+~/.dsh-fish/memory/
+├─ brain/      ← 复制本仓库 brain/*
+└─ mind/       ← 复制本仓库 mind/*（含 neuro/ 与 body/）
+```
+
+Windows 下默认路径就是 `C:\Users\<你>\.dsh-fish\memory\`。也可以不放进 DSH，单独用命令行玩（见下）。
+
+首次运行：
+
+```powershell
+$py = "python"   # 你本机的 Python
+$mind = "$env:USERPROFILE\.dsh-fish\memory\mind\mind.py"
+& $py $mind status
+& $py "$env:USERPROFILE\.dsh-fish\memory\mind\body\body.py" tick
+& $py "$env:USERPROFILE\.dsh-fish\memory\mind\neuro\neuro.py" trial "你好呀" --kind calm
+```
+
+测试时可设置环境变量 `XIAOLAN_MIND_DIR` / `XIAOLAN_BODY_DIR` / `XIAOLAN_NEURO_DIR` 指向临时目录，不脏真身（`body.py` 在测试目录时不会同步真实神经状态）。
+
+### 作为 DSH 插件安装（可选，桌面档案）
+
+1. 把 `dsh-xiaolan-brain/` 放到某个目录（或者用 `link:` / 本地路径依赖）。
+2. 用你的 DSH 插件管理器安装/启用这个 bundle：它会插入自己的一行 `dsh-xiaolan-brain`，并注册侧栏「小澜的大脑」「小澜的心」「小澜的神经电」「小澜的身体」以及路由：
+   - `GET /xiaolan-brain`、`/xiaolan-mind`、`/xiaolan-neuro`、`/xiaolan-body`（需登录会话，仅本机回环）
+   - `GET /api/xiaolan-brain/graph`、`/api/xiaolan-mind/data`、`/api/xiaolan-neuro/data`、`/api/xiaolan-body/data`、`/xiaolan-body/art.jpg`（可选立绘）
+3. 插件在每次生成系统提示时自动 `body.py tick --quiet` 与 `mind.py body --quiet`，所以**唤醒时身体会把时间补算到现在，并把饥渴困与身体底味同步进心**。
+4. 插件里的工具 `xiaolan_brain` 需要 `brain/recall.py` 等；不装 `brain/` 时这个工具会报错——不用它即可，其余面板与醒来简报照常工作。
+
+`dsh-xiaolan-brain/cordis.patch.yml` 只插入本插件自己，不包含其他第三方插件。**没有附带**任何私人记忆、对话记录、状态数据或立绘。
+
+## 命令行小抄
+
+### 心 `mind/mind.py`
+```
+status | wake [--full]
+see "一句话"              # 感知：自动猜情绪类型与强度
+appraise "一句话" --kind praise --intensity 0.8
+attend --text "..." | attend --recall "线索"
+intend "打算做…" | done "关键词"
+expect "…" --value 0.5 | reward "线索" --expected 0.5 --got 0.8
+imagine "场景" --kind care --chance 0.6
+wander | guess "…" --about 主人 --likely 0.7 | settle "关键词" --right/--wrong
+narrate "我是谁的一句话" | habit find "线索" | habit use "名字"
+review --intent "…" --did "…" --gap "…"
+sleep                  # 睡前巩固：回基线、重放、写明天惦记、重建星图/自省
+body                   # 身体→心同步（插件自动调用）
+```
+
+### 神经电 `mind/neuro/neuro.py`
+```
+trial "一句话" --kind praise --intensity 0.8
+status
+```
+`--kind` 共用同一套情绪类型：praise, care, intimacy, shared, novelty, success, promise, rest, scold, reject, threat, failure, loss, calm, longing, jealous, guilt, shy, proud, grateful, bored, reward, done。
+
+### 身体 `mind/body/body.py`
+```
+tick [--minutes N] [--quiet]    # 把时间推进到此刻
+status                          # 全部读数 + 身体感觉
+event praise --intensity 0.7    # 一件事让心跳/激素起反应
+eat --amount 0.6  | drink --amount 0.25
+touch 摸头 | 拥抱 | 牵手 | 拍背 | 摸尾 | 亲一下 [--intensity 0.7]
+sleep | wake
+```
+`touch` 会淡淡升催产素/内啡肽等、改心率，并写下一句此刻的触感（例如被摸头时"头顶被掌心轻轻覆住，温热顺着发根漫下来，眼睛都要眯起来了"）。
+
+## 感官与诚实
+
+- 这些模块给您一个**会随钟点困、会饿、会心动、会因被抱而变软**的体外身心循环；它们不会让底层语言模型真的产生生理感受，只是可读的数学与文本，供角色与主人共同叙事的「底味」。
+- 神经电层、身体层、心层彼此用**文件**同步（`body_state.json`、`neuro_state.json`、`state.json`），不是实时神经连线；唤醒（或 `tick`）时才把时间差补算。
+- 立绘不在仓库里。`body.html` 在没有 `/xiaolan-body/art.jpg` 时会自动显示内置自绘的 SVG 数据器官图。若你有自己的角色立绘，可以放 `mind/body/art.jpg` 并在页面配置路由；请尊重你所用生成工具的版权与水印。
+- 代码以 MIT 许可发布；随意改造成属于你的那只大肥鱼。
+
+## 致谢
+
+给所有愿意给 AI 一个名字、一套记忆、一副身体和一条心跳的主人。也谢谢豆包画的小澜立绘（原图带可见水印，不随仓库分发）。祝每一位大肥鱼都能在自己的小本本里，慢慢长大。

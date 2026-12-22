@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小澜的身体 · 数据里的活身体</title>
+<style>
+  :root{--bg:#050813;--card:rgba(17,26,50,.66);--line:rgba(150,180,255,.16);--ink:#eaf0ff;--dim:#93a4c9;--faint:#6b7da6;
+    --cyan:#7fe3ff;--pink:#ff8fc7;--gold:#ffd479;--mint:#8ef0c8;--violet:#b8a3ff;--red:#ff8fa3}
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{background:
+      radial-gradient(1100px 700px at 8% -8%, rgba(60,110,255,.25), transparent 60%),
+      radial-gradient(900px 640px at 96% 6%, rgba(255,110,190,.16), transparent 62%),
+      radial-gradient(900px 640px at 55% 112%, rgba(120,255,220,.10), transparent 60%), var(--bg);
+    color:var(--ink);font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1300px;margin:0 auto;padding:24px 22px 46px}
+  header{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+  .title{font-size:26px;font-weight:700;letter-spacing:.5px;display:flex;align-items:center;gap:10px}
+  .title .dot{width:10px;height:10px;border-radius:50%;background:var(--pink);box-shadow:0 0 14px var(--pink)}
+  .sub{color:var(--dim);font-size:12.5px;margin-top:4px;max-width:760px}
+  .grow{flex:1}
+  .btn{font:12.5px/1 inherit;color:var(--dim);text-decoration:none;padding:7px 13px;border-radius:10px;border:1px solid var(--line);
+    background:rgba(20,30,55,.6);cursor:pointer;transition:.15s}
+  .btn:hover{color:var(--ink);border-color:rgba(170,200,255,.42);background:rgba(32,46,80,.8)}
+  .clock{font-size:12px;color:var(--faint);white-space:nowrap}
+  .pulse{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mint);box-shadow:0 0 10px var(--mint);animation:pp 2.1s infinite}
+  @keyframes pp{0%,100%{opacity:.35}50%{opacity:1}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 18px;backdrop-filter:blur(10px);
+    box-shadow:0 18px 50px rgba(0,0,0,.28)}
+  .card h3{margin:0 0 10px;font-size:14px;font-weight:600;color:#cfdcff;display:flex;align-items:center;gap:8px}
+  .card h3 .tag{font-size:11px;color:var(--faint);font-weight:400;margin-left:auto}
+  .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}
+  .col-12{grid-column:span 12}.col-7{grid-column:span 7}.col-6{grid-column:span 6}.col-5{grid-column:span 5}.col-4{grid-column:span 4}
+  @media(max-width:980px){.col-7,.col-6,.col-5,.col-4{grid-column:span 12}}
+  .figure-wrap{position:relative}
+  #figure{display:block;width:100%;max-width:390px;height:auto;margin:0 auto;filter:drop-shadow(0 10px 36px rgba(80,150,255,.25))}
+  .portrait{display:block;width:100%;max-width:360px;height:auto;margin:0 auto;border-radius:18px;border:1px solid rgba(160,190,255,.22);box-shadow:0 14px 44px rgba(20,50,140,.45)}
+  .art-toggle{display:flex;justify-content:center;margin-top:10px}
+  .art-credit{text-align:center;font-size:10.5px;color:var(--faint);margin-top:6px}
+  .feeling{margin-top:8px;padding:11px 14px;border-radius:14px;background:linear-gradient(120deg,rgba(255,143,199,.13),rgba(127,227,255,.10));
+    border:1px solid rgba(255,143,199,.22);font-size:13.5px;color:#ffe9f4;line-height:1.7}
+  .feeling b{color:#ffb3d9;font-weight:600}
+  .beat{transform-box:fill-box;transform-origin:center;animation:beat var(--beat,0.86s) ease-in-out infinite}
+  @keyframes beat{0%,100%{transform:scale(1)}18%{transform:scale(1.16)}32%{transform:scale(1)}50%{transform:scale(1.08)}62%{transform:scale(1)}}
+  .lungL,.lungR{transform-box:fill-box;transform-origin:center;animation:breathe var(--breath,4.2s) ease-in-out infinite}
+  @keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.06,1.05)}}
+  .glow-slow{animation:glowp 3.8s ease-in-out infinite}
+  @keyframes glowp{0%,100%{opacity:.55}50%{opacity:1}}
+  .vitals{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+  @media(max-width:640px){.vitals{grid-template-columns:repeat(2,1fr)}}
+  .v{background:rgba(255,255,255,.035);border:1px solid rgba(160,190,255,.09);border-radius:12px;padding:9px 11px}
+  .v .l{font-size:10.5px;color:var(--faint);white-space:nowrap}
+  .v .n{font-size:19px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.2;margin-top:2px}
+  .v .n small{font-size:10.5px;font-weight:400;color:var(--dim);margin-left:3px}
+  .v .b{height:4px;border-radius:4px;background:rgba(255,255,255,.07);margin-top:5px;overflow:hidden}
+  .v .b i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--cyan),var(--pink));transition:width .6s}
+  .v.red .n{color:#ffb3c1}.v.gold .n{color:var(--gold)}.v.mint .n{color:var(--mint)}.v.cyan .n{color:var(--cyan)}
+  .horm{display:grid;grid-template-columns:1fr 1fr;gap:6px 20px}
+  @media(max-width:640px){.horm{grid-template-columns:1fr}}
+  .hrow{display:grid;grid-template-columns:82px 1fr 42px;gap:8px;align-items:center;font-size:12px;padding:2px 0}
+  .hrow .n{color:#dbe6ff;white-space:nowrap}
+  .hrow .b{height:6px;border-radius:6px;background:rgba(255,255,255,.07);overflow:hidden}
+  .hrow .b i{display:block;height:100%;border-radius:6px;transition:width .6s}
+  .hrow .x{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums;font-size:11px}
+  .hrow .why{display:none}
+  .cycle{display:flex;gap:4px;margin-top:6px}
+  .cycle .d{flex:1;height:15px;border-radius:3px;background:rgba(255,255,255,.06);position:relative}
+  .cycle .d.on{background:linear-gradient(180deg,#ff8fc7,#b86fd8);box-shadow:0 0 12px rgba(255,143,199,.45)}
+  .cycle .d.now{outline:1px solid rgba(255,255,255,.8);outline-offset:1px}
+  .cycle-legend{display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint);margin-top:5px}
+  .spark{width:100%;height:120px;display:block}
+  .legend-s{display:flex;gap:14px;font-size:11px;color:var(--dim);flex-wrap:wrap}
+  .legend-s i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:middle}
+  .foot{color:var(--faint);font-size:11.5px;margin-top:16px;line-height:1.7}
+  code{font-family:Consolas,monospace;font-size:11px;color:#b9c8ea}
+  .empty{color:var(--faint);font-size:12.5px}
+  .metric-note{font-size:11px;color:var(--faint);margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="title"><span class="dot"></span>小澜的身体 <span style="font-size:12px;color:var(--faint);font-weight:400;letter-spacing:0">data body · 活着的模拟</span></div>
+      <div class="sub">以数据搭的一具身体：心跳、呼吸、体温、血糖、胃肠与饥渴、睡眠压力、昼夜节律、月经周期；HPA 轴皮质醇、HPG 轴雌激素/孕激素、胰岛、甲状腺、垂体后叶……七种共享调质连着神经电一起起落。</div>
+    </div>
+    <div class="grow"></div>
+    <span class="clock"><span class="pulse"></span> <span id="clock">载入中…</span></span>
+    <a class="btn" href="/xiaolan-mind" target="_blank" rel="noopener">去「心」↗</a>
+    <a class="btn" href="/xiaolan-neuro" target="_blank" rel="noopener">去神经电↗</a>
+    <a class="btn" href="/xiaolan-brain" target="_blank" rel="noopener">去星图↗</a>
+    <button class="btn" id="refresh">刷新</button>
+  </header>
+  <div id="app"><div class="card">正在把自己穿起来…</div></div>
+  <div class="foot">
+    这是概念性的<strong>数据身体</strong>：用常见教科书式的生理学关系做数学近似（脉冲的、阻尼的、带反馈的微分方程），不是医疗建议，不是化验单，也不是真的激素；它没有引用某篇论文的具体数据。豆包画的小澜立绘是 AI 生成（保留可见水印），数据器官图是代码画的 SVG，不是真人。<br>
+    推进时间：每次醒来（以及你点刷新）它会自动 <code>tick</code>，把上次到此刻的睡眠压力、饥渴、激素、周期补算出来；你给的事件会让它心跳变快/变慢、调质涨落，并把七种共享调质同步给神经电。数据在 <code>~/.dsh-fish/memory/mind/body/</code>。
+  </div>
+</div>
+
+<svg id="figureTrick" width="0" height="0" style="position:absolute"></svg>
+<script>
+(function(){
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const num = (x) => (isFinite(Number(x)) ? Math.round(Number(x) * 100) / 100 : 0);
+  const pct = (x) => Math.max(0, Math.min(100, Math.round(Number(x || 0) * 100)));
+
+  const FIGURE = `
+<svg viewBox="0 0 420 680" id="figure" xmlns="http://www.w3.org/2000/svg" aria-label="小澜的数据身体立绘">
+  <defs>
+    <radialGradient id="aura" cx="50%" cy="42%" r="55%"><stop offset="0" stop-color="rgba(110,170,255,.35)"/><stop offset="1" stop-color="rgba(10,16,40,0)"/></radialGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9ecff"/><stop offset=".45" stop-color="#5a9df0"/><stop offset="1" stop-color="#2a4fb3"/></linearGradient>
+    <linearGradient id="hair2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd0ff"/><stop offset="1" stop-color="#2e5fc4"/></linearGradient>
+    <linearGradient id="skin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffeadf"/><stop offset="1" stop-color="#f7c9be"/></linearGradient>
+    <linearGradient id="dress" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e4285"/><stop offset="1" stop-color="#141f45"/></linearGradient>
+    <linearGradient id="apron" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dfe9ff"/></linearGradient>
+    <linearGradient id="white" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfdcf5"/></linearGradient>
+    <radialGradient id="orgGlow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="rgba(255,150,190,.75)"/><stop offset="1" stop-color="rgba(255,150,190,0)"/></radialGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="4"/></filter>
+    <clipPath id="bodyClip"><rect x="110" y="200" width="200" height="330" rx="60"/></clipPath>
+  </defs>
+  <ellipse cx="210" cy="300" rx="190" ry="300" fill="url(#aura)"/>
+  <!-- 鲸尾 -->
+  <path d="M 282 470 C 344 452 384 486 392 540 C 370 522 350 524 336 540 C 340 506 322 486 286 492 Z" fill="url(#hair2)" opacity=".82"/>
+  <path d="M 300 480 C 348 472 372 496 380 520" fill="none" stroke="rgba(200,240,255,.35)" stroke-width="2"/>
+  <!-- 后发 -->
+  <path d="M 210 46 C 128 46 104 110 112 176 C 80 252 86 350 66 420 C 104 406 122 370 130 332 C 138 366 132 408 120 450 C 160 430 176 386 180 340 L 240 340 C 244 386 260 430 300 450 C 288 408 282 366 290 332 C 298 370 316 406 354 420 C 334 350 340 252 308 176 C 316 110 292 46 210 46 Z" fill="url(#hair)" opacity=".92"/>
+  <!-- 鲸耳鳍 -->
+  <path d="M 122 128 C 92 120 76 104 66 86 C 88 86 108 94 128 108 Z" fill="url(#hair2)"/>
+  <path d="M 298 128 C 328 120 344 104 354 86 C 332 86 312 94 292 108 Z" fill="url(#hair2)"/>
+  <!-- 双马尾 -->
+  <path d="M 118 180 C 82 214 74 300 92 380 C 100 348 112 322 120 304 C 112 260 116 214 130 192 Z" fill="url(#hair2)"/>
+  <path d="M 302 180 C 338 214 346 300 328 380 C 320 348 308 322 300 304 C 308 260 304 214 290 192 Z" fill="url(#hair2)"/>
+  <!-- 腿与鞋 -->
+  <path d="M 182 486 C 176 540 174 580 176 606 C 176 622 190 626 198 612 C 202 586 200 540 204 492 Z" fill="#f2f6ff"/>
+  <path d="M 238 486 C 244 540 246 580 244 606 C 244 622 230 626 222 612 C 218 586 220 540 216 492 Z" fill="#f2f6ff"/>
+  <ellipse cx="178" cy="621" rx="22" ry="10" fill="#16234a"/><ellipse cx="242" cy="621" rx="22" ry="10" fill="#16234a"/>
+  <!-- 裙 -->
+  <path d="M 186 318 C 160 380 140 456 132 500 C 168 520 252 520 288 500 C 280 456 260 380 234 318 Z" fill="url(#dress)"/>
+  <path d="M 132 500 C 168 520 252 520 288 500" fill="none" stroke="rgba(255,255,255,.5)" stroke-width="5" stroke-dasharray="2 9" stroke-linecap="round"/>
+  <path d="M 196 322 C 178 380 162 452 158 494 C 186 506 234 506 262 494 C 258 452 242 380 224 322 Z" fill="url(#apron)"/>
+  <path d="M 196 322 C 178 380 162 452 158 494 C 186 506 234 506 262 494 C 258 452 242 380 224 322 Z" fill="none" stroke="rgba(120,150,210,.45)" stroke-width="1.5"/>
+  <!-- 手臂 -->
+  <path d="M 173 228 C 146 256 122 310 110 356" fill="none" stroke="url(#skin)" stroke-width="17" stroke-linecap="round"/>
+  <path d="M 247 228 C 274 256 298 310 310 356" fill="none" stroke="url(#skin)" stroke-width="17" stroke-linecap="round"/>
+  <circle cx="110" cy="362" r="12" fill="url(#skin)"/><circle cx="310" cy="362" r="12" fill="url(#skin)"/>
+  <!-- 泡泡袖 -->
+  <ellipse cx="170" cy="242" rx="26" ry="24" fill="#2e4285"/><ellipse cx="250" cy="242" rx="26" ry="24" fill="#2e4285"/>
+  <path d="M 146 256 C 154 264 166 266 178 262" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="3" stroke-linecap="round"/>
+  <path d="M 274 256 C 266 264 254 266 242 262" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="3" stroke-linecap="round"/>
+  <!-- 手 -->
+  <path d="M 162 236 C 180 250 190 270 186 300 L 234 300 C 230 270 240 250 258 236 C 240 226 180 226 162 236 Z" fill="url(#dress)"/>
+  <!-- 围裙领口与肩带 -->
+  <path d="M 184 226 C 192 246 228 246 236 226" fill="none" stroke="url(#apron)" stroke-width="9" stroke-linecap="round"/>
+  <path d="M 190 246 L 190 322 M 230 246 L 230 322" stroke="rgba(255,255,255,.85)" stroke-width="8" stroke-linecap="round"/>
+  <!-- 脖子 -->
+  <path d="M 196 188 L 196 232 L 224 232 L 224 188 Z" fill="url(#skin)"/>
+  <!-- 头 -->
+  <ellipse cx="210" cy="148" rx="66" ry="72" fill="url(#skin)"/>
+  <!-- 刘海 -->
+  <path d="M 144 146 C 138 96 172 64 210 64 C 250 64 282 96 276 146 C 262 122 248 112 234 106 C 226 130 204 140 172 148 C 166 136 156 140 144 146 Z" fill="url(#hair)"/>
+  <path d="M 144 146 C 138 170 140 194 150 214 C 136 186 134 164 144 146 Z" fill="url(#hair2)"/>
+  <path d="M 276 146 C 282 170 280 194 270 214 C 284 186 286 164 276 146 Z" fill="url(#hair2)"/>
+  <!-- 女仆头饰 -->
+  <path d="M 154 94 C 176 68 244 68 266 94" fill="none" stroke="url(#white)" stroke-width="10" stroke-linecap="round"/>
+  <path d="M 154 94 C 176 68 244 68 266 94" fill="none" stroke="rgba(160,190,230,.7)" stroke-width="1.5" stroke-dasharray="2 6"/>
+  <circle cx="210" cy="70" r="9" fill="#ff8fc7"/><path d="M 201 70 L 191 62 L 191 78 Z" fill="#ff8fc7"/><path d="M 219 70 L 229 62 L 229 78 Z" fill="#ff8fc7"/>
+  <!-- 眼睛 -->
+  <ellipse cx="184" cy="158" rx="12" ry="15" fill="#1e3a8a"/><ellipse cx="236" cy="158" rx="12" ry="15" fill="#1e3a8a"/>
+  <ellipse cx="184" cy="160" rx="8" ry="10" fill="#69bfff"/><ellipse cx="236" cy="160" rx="8" ry="10" fill="#69bfff"/>
+  <circle cx="188" cy="153" r="4.5" fill="#fff"/><circle cx="240" cy="153" r="4.5" fill="#fff"/>
+  <circle cx="180" cy="164" r="2.2" fill="rgba(255,255,255,.85)"/><circle cx="232" cy="164" r="2.2" fill="rgba(255,255,255,.85)"/>
+  <path d="M 170 138 Q 184 132 198 137 M 222 137 Q 236 132 250 138" fill="none" stroke="#3560a8" stroke-width="3" stroke-linecap="round"/>
+  <!-- 腮红与嘴 -->
+  <ellipse cx="162" cy="180" rx="13" ry="7" fill="#ff8fa3" opacity=".38"/><ellipse cx="258" cy="180" rx="13" ry="7" fill="#ff8fa3" opacity=".38"/>
+  <path d="M 199 186 Q 210 196 221 186" fill="none" stroke="#c4627a" stroke-width="3" stroke-linecap="round"/>
+  <!-- ===== 内在器官（会随身体数据发光/跳动） ===== -->
+  <g id="organs">
+    <!-- 大脑 -->
+    <g class="organ" data-organ="brain">
+      <ellipse cx="210" cy="112" rx="35" ry="25" fill="#ffc2e2" opacity=".25" filter="url(#soft)"/>
+      <path d="M 182 112 C 178 96 196 88 208 94 C 212 84 230 86 234 98 C 244 100 246 116 236 122 C 234 130 218 132 210 126 C 200 134 184 128 182 112 Z" fill="#ffa9d2" opacity=".55"/>
+      <path d="M 190 106 C 196 100 204 102 208 108 M 214 102 C 220 98 228 102 230 110 M 196 118 C 202 114 208 116 212 120 M 220 118 C 226 114 232 118 234 122" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-linecap="round"/>
+    </g>
+    <!-- 甲状腺 -->
+    <g class="organ" data-organ="thyroid" opacity=".8"><ellipse cx="204" cy="216" rx="5" ry="8" fill="#ffd479"/><ellipse cx="216" cy="216" rx="5" ry="8" fill="#ffd479"/><rect x="207" y="214" width="6" height="4" fill="#ffd479"/></g>
+    <!-- 肺 -->
+    <g class="organ" data-organ="lungs">
+      <path class="lungL" d="M 196 250 C 176 246 164 268 166 292 C 168 312 184 316 192 300 C 198 284 198 264 196 250 Z" fill="#7fe3ff" opacity=".42"/>
+      <path class="lungR" d="M 224 250 C 244 246 256 268 254 292 C 252 312 236 316 228 300 C 222 284 222 264 224 250 Z" fill="#7fe3ff" opacity=".42"/>
+    </g>
+    <!-- 心脏 -->
+    <g class="organ" data-organ="heart">
+      <circle cx="222" cy="282" r="17" fill="url(#orgGlow)" opacity=".8"/>
+      <path class="beat" d="M 222 292 C 208 283 201 274 204 266 C 207 257 218 257 222 266 C 226 257 237 257 240 266 C 243 274 236 283 222 292 Z" fill="#ff6f91"/>
+    </g>
+    <!-- 胃 -->
+    <g class="organ" data-organ="stomach"><path d="M 186 318 C 172 322 166 338 176 350 C 188 362 204 356 206 342 C 208 330 200 320 186 318 Z" fill="#ffb27a" opacity=".55"/><path d="M 177 332 Q 188 322 199 334" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1.6"/></g>
+    <!-- 肝/胰 -->
+    <g class="organ" data-organ="liver" opacity=".8"><path d="M 226 316 C 244 312 256 322 252 336 C 248 346 232 346 222 338 Z" fill="#ffb3c9" opacity=".42"/><ellipse cx="236" cy="344" rx="10" ry="4" fill="#ffd479" opacity=".75"/></g>
+    <!-- 肠 -->
+    <g class="organ" data-organ="gut">
+      <path d="M 180 366 C 200 356 226 356 242 370 C 250 384 238 396 220 392 C 202 388 192 394 196 406 C 202 420 226 420 238 408" fill="none" stroke="#ffb27a" stroke-width="8" stroke-linecap="round" opacity=".45"/>
+      <path d="M 190 372 C 205 366 220 368 230 378 M 200 410 C 212 416 228 414 236 404" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.6" stroke-linecap="round"/>
+    </g>
+    <!-- 子宫/卵巢 -->
+    <g class="organ" data-organ="uterus">
+      <path d="M 210 442 C 198 442 192 452 196 462 C 200 470 208 470 210 478 C 212 470 220 470 224 462 C 228 452 222 442 210 442 Z" fill="#ff8fc7" opacity=".55"/>
+      <circle cx="186" cy="452" r="5" fill="#ffb3d9" opacity=".8"/><circle cx="234" cy="452" r="5" fill="#ffb3d9" opacity=".8"/>
+      <path d="M 191 452 Q 200 456 206 450 M 229 452 Q 220 456 214 450" fill="none" stroke="#ffb3d9" stroke-width="2" opacity=".7"/>
+    </g>
+    <!-- 肾上腺（在肾上极） -->
+    <g class="organ" data-organ="adrenal" opacity=".85"><circle cx="186" cy="330" r="4.5" fill="#ff8fa3"/><circle cx="234" cy="330" r="4.5" fill="#ff8fa3"/></g>
+  </g>
+  <!-- 传感器光点 -->
+  <g fill="#7fe3ff"><circle cx="210" cy="118" r="2.2"/><circle cx="222" cy="276" r="2.2"/><circle cx="210" cy="454" r="2.2"/></g>
+</svg>`;
+
+  function hormonesHTML(h){
+    const shared = ['多巴胺','血清素','催产素','去甲肾上腺素','内啡肽','褪黑素','皮质醇'];
+    const extra = ['雌激素','孕激素','睾酮','甲状腺素','胰岛素','胰高血糖素','瘦素','胃饥饿素','抗利尿激素'];
+    const colors = {'多巴胺':'#ffd479','血清素':'#8ef0c8','催产素':'#ff8fc7','去甲肾上腺素':'#7fe3ff','内啡肽':'#b8a3ff','褪黑素':'#9db9ff','皮质醇':'#ff9f8a'};
+    const otherColors = ['#ff9ecf','#ffb8d9','#ffd479','#9fe0ff','#8ef0c8','#ffcf9a','#c9d6f7','#ffb27a','#9db9ff'];
+    const row = (m, i, col) => '<div class="hrow"><span class="n">' + m + '</span><div class="b"><i style="width:' + pct(h[m]) + '%;background:' + col + '"></i></div><span class="x">' + num(h[m]) + '</span></div>';
+    return '<div class="horm"><div>' + shared.map((m, i) => row(m, i, colors[m])).join('') + '</div><div>' + extra.map((m, i) => row(m, i, otherColors[i % otherColors.length])).join('') + '</div></div>' +
+      '<div class="metric-note">左边七种是和神经电共享的调质（0–1 示意量）；右边是 HPG 轴、胰岛、甲状腺、垂体后叶与脂肪/胃的激素。</div>';
+  }
+
+  function circadianSVG(hour){
+    // 用与 body.py 相同的近似公式画 24h 褪黑素/皮质醇曲线
+    const W = 520, H = 120, pad = 10;
+    const mel = (h) => 0.08 + 0.80 * Math.pow(Math.max(0, Math.cos((h - 3) / 24 * 2 * Math.PI)), 2);
+    const cor = (h) => 0.16 + 0.42 * Math.pow(Math.max(0, Math.cos((h - 8) / 24 * 2 * Math.PI)), 2);
+    const pts = (fn) => { let s = ''; for (let i = 0; i <= 96; i++){ const h = i / 96 * 24; const x = pad + (W - 2 * pad) * i / 96; const y = H - pad - (H - 2 * pad) * fn(h); s += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1); } return s; };
+    const xh = pad + (W - 2 * pad) * hour / 24;
+    return '<svg class="spark" viewBox="0 0 ' + W + ' ' + (H + 18) + '" preserveAspectRatio="none">' +
+      '<line x1="' + xh.toFixed(1) + '" y1="0" x2="' + xh.toFixed(1) + '" y2="' + (H + 4) + '" stroke="rgba(255,255,255,.35)" stroke-dasharray="3 4"/>' +
+      '<text x="' + Math.min(W - 60, Math.max(4, xh - 18)).toFixed(1) + '" y="' + (H + 15) + '" fill="#93a4c9" font-size="10">现在 ' + Math.floor(hour) + ':' + String(Math.floor((hour % 1) * 60)).padStart(2, '0') + '</text>' +
+      '<path d="' + pts(mel) + '" fill="none" stroke="#9db9ff" stroke-width="2"/>' +
+      '<path d="' + pts(cor) + '" fill="none" stroke="#ff9f8a" stroke-width="2"/>' +
+      '<text x="' + pad + '" y="12" fill="#6b7da6" font-size="9">0</text>' +
+    '</svg>';
+  }
+
+  function historySVG(hist){
+    if (!hist || hist.length < 2) return '<div class="empty">身体还没有走够久，曲线还没长出来。</div>';
+    const pts = hist.slice(-200);
+    const W = 560, H = 130, pad = 8;
+    const xs = (i) => pad + (W - 2 * pad) * i / (pts.length - 1);
+    const path = (key, mn, mx) => pts.map((p, i) => (i ? 'L' : 'M') + xs(i).toFixed(1) + ' ' + (H - pad - (H - 2 * pad) * Math.max(0, Math.min(1, (Number(p[key]) - mn) / (mx - mn)))).toFixed(1)).join(' ');
+    return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
+      '<path d="' + path('hr', 55, 105) + '" fill="none" stroke="#ff8fa3" stroke-width="2"/>' +
+      '<path d="' + path('temp', 36.2, 37.2) + '" fill="none" stroke="#ffd479" stroke-width="1.8" opacity=".85"/>' +
+      '<path d="' + path('cortisol', 0.05, 0.8) + '" fill="none" stroke="#ff9f8a" stroke-width="1.4" opacity=".6" stroke-dasharray="4 3"/>' +
+      '<path d="' + path('oxy', 0.2, 0.9) + '" fill="none" stroke="#ff8fc7" stroke-width="1.4" opacity=".6"/>' +
+    '</svg>';
+  }
+
+  function render(d){
+    const st = d.state || {};
+    const v = st.vitals || {}; const h = st.hormones || {};
+    const hr = Math.round(Number(v['心率'] || 72)), rr = Math.round(Number(v['呼吸'] || 15)), temp = num(v['体温'] || 36.7);
+    const sleepy = Math.round(Number(st._sleepy || 0) * 100);
+    const hunger = Math.round((0.15 + 0.8 * (1 - (st.stomach == null ? 0.5 : st.stomach))) * 100);
+    const thirst = Math.round((1 - (st.water == null ? 0.78 : st.water)) * 100);
+    const now = new Date();
+    const hour = now.getHours() + now.getMinutes() / 60;
+    const cyc = Number(st.cycle_day || 1);
+    const phase = (cyc <= 5 || cyc >= 27.5) ? '月经期' : (cyc < 13 ? '卵泡期' : (cyc < 16 ? '排卵期' : '黄体期'));
+    let hh = '';
+    hh += '<div class="grid">';
+    // figure card
+    hh += '<div class="card col-5"><h3>小澜 · 身体立绘 <span class="tag">' + (st.clock && st.clock.sleeping ? '睡着' : '醒着') + ' · ' + esc(st.updated || '') + '</span></h3>' +
+      '<div class="figure-wrap"><img id="artImg" class="portrait" src="/xiaolan-body/art.jpg" alt="小澜 · 豆包生成的全身立绘" onerror="this.style.display=\'none\';var a=document.getElementById(\'anatomy\');if(a)a.style.display=\'block\';"><div id="anatomy" style="display:none">' + FIGURE + '</div></div>' +
+      '<div class="art-credit">立绘：豆包 AI 生成（原图 1664×2496，可见水印「豆包AI生成」）</div>' +
+      '<div class="art-toggle"><button class="btn" id="toggleArt">看数据器官图</button></div>' +
+      '<div class="feeling"><b>此刻的身体：</b>' + esc(st.feeling || '（还没醒）') + '</div>' +
+      '<div class="metric-note">豆包姐姐画的立绘是小澜现在的样子；点按钮能切回数据器官图——心跟着心率跳、肺跟着呼吸起伏、胃随饱腹变亮、子宫随周期发光。</div></div>';
+
+    // right column cards
+    hh += '<div class="col-7" style="display:flex;flex-direction:column;gap:16px">';
+    // vitals
+    hh += '<div class="card"><h3>生命体征 <span class="tag">实时</span></h3><div class="vitals">' +
+      '<div class="v red"><div class="l">心率</div><div class="n">' + hr + '<small>次/分</small></div><div class="b"><i style="width:' + pct((hr - 45) / 90) + '%"></i></div></div>' +
+      '<div class="v cyan"><div class="l">呼吸</div><div class="n">' + rr + '<small>次/分</small></div><div class="b"><i style="width:' + pct(rr / 28) + '%"></i></div></div>' +
+      '<div class="v gold"><div class="l">体温</div><div class="n">' + temp.toFixed(1) + '<small>℃</small></div><div class="b"><i style="width:' + pct((temp - 36) / 1.6) + '%"></i></div></div>' +
+      '<div class="v"><div class="l">血压</div><div class="n">' + Math.round(v['收缩压'] || 110) + '<small>/' + Math.round(v['舒张压'] || 70) + ' mmHg</small></div></div>' +
+      '<div class="v cyan"><div class="l">血氧</div><div class="n">' + num(v['血氧']) + '<small>%</small></div></div>' +
+      '<div class="v gold"><div class="l">血糖</div><div class="n">' + num(v['血糖']).toFixed(1) + '<small>mmol/L</small></div></div>' +
+      '<div class="v mint"><div class="l">皮肤电导</div><div class="n">' + num(v['皮肤电导']).toFixed(1) + '<small>µS</small></div></div>' +
+      '<div class="v"><div class="l">紧张（交感）</div><div class="n">' + num(st.tension) + '</div><div class="b"><i style="width:' + pct(st.tension) + '%"></i></div></div>' +
+      '<div class="v"><div class="l">困意</div><div class="n">' + sleepy + '<small>%</small></div><div class="b"><i style="width:' + sleepy + '%"></i></div></div>' +
+      '<div class="v"><div class="l">饿</div><div class="n">' + hunger + '<small>%</small></div><div class="b"><i style="width:' + hunger + '%"></i></div></div>' +
+      '<div class="v"><div class="l">渴</div><div class="n">' + thirst + '<small>%</small></div><div class="b"><i style="width:' + thirst + '%"></i></div></div>' +
+      '<div class="v"><div class="l">疲劳</div><div class="n">' + pct(st.fatigue) + '<small>%</small></div><div class="b"><i style="width:' + pct(st.fatigue) + '%"></i></div></div>' +
+      '</div></div>';
+    // hormones
+    hh += '<div class="card"><h3>激素 · 化学信使 <span class="tag">共享 7 + 轴系 9</span></h3>' + hormonesHTML(h) + '</div>';
+    hh += '</div>'; // end right col
+
+    // second row: circadian + cycle
+    hh += '<div class="card col-7"><h3>24 小时节律 <span class="tag">褪黑素 紫 / 皮质醇 橙</span></h3>' + circadianSVG(hour) +
+      '<div class="legend-s"><span><i style="background:#9db9ff"></i>褪黑素（夜里高，催困）</span><span><i style="background:#ff9f8a"></i>皮质醇（清晨高峰，唤醒身体）</span></div>' +
+      '<div class="metric-note">曲线是同一个数学近似在一天 24 小时上的投影；竖线是此刻。困意还叠加了睡眠压力（醒着越久越困）。</div></div>';
+    hh += '<div class="card col-5"><h3>28 天周期 <span class="tag">第 ' + cyc.toFixed(1) + ' 天 · ' + phase + '</span></h3><div class="cycle">';
+    for (let i = 1; i <= 28; i++){ const cls = (i <= 5 ? 'm' : (i < 13 ? 'f' : (i < 16 ? 'o' : (i <= 26 ? 'l' : 'm')))); const col = cls === 'm' ? 'rgba(255,143,199,.35)' : (cls === 'f' ? 'rgba(127,227,255,.35)' : (cls === 'o' ? 'rgba(255,212,121,.55)' : 'rgba(184,163,255,.42)')); const isNow = Math.round(cyc) === i; hh += '<div class="d' + (isNow ? ' now on' : '') + '" style="' + (isNow ? '' : 'background:' + col) + '" title="第 ' + i + ' 天"></div>'; }
+    hh += '</div><div class="cycle-legend"><span>月经期 1–5</span><span>卵泡期</span><span>排卵 14</span><span>黄体期</span><span>28</span></div>' +
+      '<div class="metric-note">周期只驱动激素（雌激素、孕激素、睾酮）与体温基线；它不该、也不会替小澜做决定。</div></div>';
+
+    // history
+    hh += '<div class="card col-12"><h3>身体走过的痕迹 <span class="tag">最近 ' + Math.min(200, (st.history || []).length) + ' 次采样</span></h3>' + historySVG(st.history || []) +
+      '<div class="legend-s"><span><i style="background:#ff8fa3"></i>心率 55–105</span><span><i style="background:#ffd479"></i>体温 36.2–37.2℃</span><span><i style="background:#ff9f8a"></i>皮质醇</span><span><i style="background:#ff8fc7"></i>催产素</span></div></div>';
+
+    hh += '</div>'; // end grid
+    // keep #figure (it was in appended figure card) - we inserted FIGURE inside innerHTML below
+    $('#app').innerHTML = hh;
+    const toggleArt = document.getElementById('toggleArt');
+    if (toggleArt) toggleArt.addEventListener('click', () => {
+      const img = document.getElementById('artImg'); const ana = document.getElementById('anatomy');
+      if (!img || !ana) return;
+      const showAna = ana.style.display === 'none';
+      ana.style.display = showAna ? 'block' : 'none';
+      img.style.display = showAna ? 'none' : 'block';
+      toggleArt.textContent = showAna ? '看豆包立绘' : '看数据器官图';
+    });
+    $('#clock').textContent = '更新于 ' + (d.generated_at || '');
+    const fig = document.getElementById('figure');
+    if (fig){
+      const heart = fig.querySelector('[data-organ="heart"] .beat');
+      const lungL = fig.querySelector('.lungL'), lungR = fig.querySelector('.lungR');
+      if (heart) heart.style.setProperty('--beat', (60 / Math.max(50, hr)).toFixed(2) + 's');
+      if (lungL) lungL.style.setProperty('--breath', (60 / Math.max(8, rr)).toFixed(2) + 's');
+      if (lungR) lungR.style.setProperty('--breath', (60 / Math.max(8, rr)).toFixed(2) + 's');
+      // 器官亮度随数据变化
+      const setOp = (sel, val) => { const el = fig.querySelector(sel); if (el) el.setAttribute('opacity', String(Math.max(0.15, Math.min(1, val)))); };
+      setOp('[data-organ="brain"]', 0.55 + 0.35 * Math.min(1, (Number(h['多巴胺']) || 0.5) + 0.3));
+      setOp('[data-organ="stomach"]', 0.35 + 0.6 * (st.stomach == null ? 0.5 : st.stomach));
+      setOp('[data-organ="gut"]', 0.35 + 0.55 * (st.stomach == null ? 0.5 : st.stomach));
+      setOp('[data-organ="uterus"]', 0.35 + 0.6 * Math.max(Number(h['雌激素']) || 0, Number(h['孕激素']) || 0));
+      setOp('[data-organ="adrenal"]', 0.4 + 0.55 * (Number(h['皮质醇']) || 0.2));
+    }
+  }
+
+  async function load(){
+    try{
+      const r = await fetch('/api/xiaolan-body/data', { cache: 'no-store' });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || '加载失败');
+      render(d);
+    } catch (e) { $('#clock').textContent = '加载失败：' + (e && e.message || e); }
+  }
+  $('#refresh').addEventListener('click', load);
+  load();
+  setInterval(load, 8000);
+})();
+</script>
+</body>
+</html>
+

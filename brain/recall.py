@@ -1,0 +1,292 @@
+﻿# -*- coding: utf-8 -*-
+"""小澜（大肥鱼）的回忆：不是「拼关键词」，而是想起一件事，顺带牵出一串。
+
+用法：
+  python recall.py "深海信号 配乐"          # 搜一搜（会沿着相近/同团的记忆扩散）
+  python recall.py "主人 信仰" --top 5
+  python recall.py --stats                   # 看看星图现在有多少星点
+  python recall.py --terms                   # 看主题枢纽
+  python recall.py --wake                    # 醒来先看一眼（最近编年 / 约定 / 归拢概念）
+
+每次回忆都会做三件小事：
+  1. 直接命中的是「引子」，沿着相似边、同团关系、共同主题往外扩散（联想）
+  2. 被想起来的记忆会加强（写进 state.json：次数、时间）；下次星图里它会更亮
+  3. 一起被想起的记忆会记成共现（下一次更容易一起出现）——这是「用进废退」
+"""
+import sys, json, re, math, datetime
+from pathlib import Path
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+HERE = Path(__file__).resolve().parent
+G = json.loads((HERE / "graph.json").read_text(encoding="utf-8"))
+STATE_PATH = HERE / "state.json"
+NODES = G["nodes"]
+MEM = [n for n in NODES if n.get("kind") == "memory"]
+SCHEMAS = [n for n in NODES if n.get("kind") == "schema"]
+BYID = {n["id"]: n for n in NODES}
+CAT = {c["id"]: c for c in G["categories"]}
+
+
+def load_state():
+    try:
+        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {"nodes": {}, "recall_log": [], "co_recall": {}}
+
+
+def save_state(st):
+    st["updated_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    STATE_PATH.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def cjk_bigrams(s):
+    s = re.sub(r"[^\u4e00-\u9fff]", "", s)
+    return [s[i:i + 2] for i in range(len(s) - 1)] if len(s) > 1 else list(s)
+
+
+def query_tokens(q):
+    q = q.strip().lower()
+    toks = []
+    for part in re.split(r"[\s,，。；;、/|]+", q):
+        if not part:
+            continue
+        if re.search(r"[\u4e00-\u9fff]", part):
+            toks.append((part, 2.4))
+            for bg in cjk_bigrams(part):
+                toks.append((bg, 1.0))
+        else:
+            toks.append((part, 2.0))
+    d = {}
+    for t, w in toks:
+        d[t] = max(d.get(t, 0), w)
+    return list(d.items())
+
+
+# ---------------- 联想网络（记忆↔记忆） ----------------
+# 不经过主题枢纽，直接把两颗星连起来：语义相近、被归进同一个概念、共享主题词。
+_NEI = None
+
+
+def neighbors():
+    global _NEI
+    if _NEI is not None:
+        return _NEI
+    adj = {n["id"]: {} for n in MEM}
+    # 1) 相似边（无向）
+    for e in G["edges"]:
+        if e["kind"] == "sim":
+            a, b = e["s"], e["t"]
+            if a in adj and b in adj:
+                w = max(0.05, min(1.0, e["w"] * 1.4))
+                adj[a][b] = max(adj[a].get(b, 0), w)
+                adj[b][a] = max(adj[b].get(a, 0), w)
+    # 2) 同团的记忆（概念簇）：弱连接
+    for sc in SCHEMAS:
+        ms = sc.get("members", [])
+        for a in ms:
+            for b in ms:
+                if a != b and a in adj and b in adj:
+                    adj[a][b] = max(adj[a].get(b, 0), 0.18)
+    # 3) 共享主题词（去掉太常见的词，如「主人」）
+    term_df = {}
+    for n in MEM:
+        for t in set(n.get("terms", [])):
+            term_df[t] = term_df.get(t, 0) + 1
+    common = {t for t, c in term_df.items() if c > 60}
+    by_term = {}
+    for n in MEM:
+        for t in set(n.get("terms", [])):
+            if t not in common:
+                by_term.setdefault(t, []).append(n["id"])
+    for t, ids in by_term.items():
+        if len(ids) > 40:
+            continue
+        for x in range(len(ids)):
+            for y in range(x + 1, len(ids)):
+                a, b = ids[x], ids[y]
+                w = 0.22 / math.sqrt(len(adj[a]) + 3)
+                adj[a][b] = max(adj[a].get(b, 0), w)
+                adj[b][a] = max(adj[b].get(a, 0), w)
+    _NEI = adj
+    return adj
+
+
+def search(q, top=8, track=None, reinforce=False):
+    toks = query_tokens(q)
+    if not toks:
+        return [], []
+    adj = neighbors()
+    direct = {}
+    for n in MEM:
+        if track and n.get("track") != track:
+            continue
+        text = (n.get("text", "") + " " + n.get("label", "")).lower()
+        if not text.strip():
+            continue
+        sc = 0.0
+        for t, w in toks:
+            c = text.count(t)
+            if c:
+                sc += w * (1 + math.log(1 + c)) if len(t) >= 2 else w * c
+                if t in (n.get("label", "").lower()):
+                    sc += w * 1.5
+        if sc > 0:
+            # 强度（常用/重要/带情绪的记忆更容易被唤起）
+            sc *= 0.8 + 0.5 * n.get("strength", 0.8)
+            d = n.get("date") or ""
+            if d >= "2026-12-01":
+                sc *= 1.05
+            direct[n["id"]] = sc
+    if not direct:
+        return [], []
+    mx = max(direct.values()) or 1.0
+    seeds = {k: v / mx for k, v in direct.items()}
+    # 扩散激活：像水波一样，从引子沿联想边荡开两步
+    act = dict(seeds)
+    frontier = dict(seeds)
+    for _step in range(2):
+        nxt = {}
+        for u, a in frontier.items():
+            strength_u = BYID[u].get("strength", 0.8)
+            for v, w in adj.get(u, {}).items():
+                if track and BYID[v].get("track") != track:
+                    continue
+                inc = a * w * (0.55 + 0.45 * strength_u)
+                if inc > 0.015:
+                    nxt[v] = nxt.get(v, 0.0) + inc
+        frontier = {}
+        for v, inc in nxt.items():
+            inc = min(inc, 0.85)
+            act[v] = act.get(v, 0.0) + inc
+            frontier[v] = inc
+    scored = []
+    for nid, a in act.items():
+        n = BYID.get(nid)
+        if not n:
+            continue
+        dnorm = seeds.get(nid, 0.0)
+        assoc = max(0.0, a - dnorm)
+        total = dnorm * 1.0 + assoc * 0.55
+        if total <= 0.02:
+            continue
+        # 联想来源：谁把这件事牵出来的
+        via = ""
+        if nid not in seeds:
+            best = (0.0, "")
+            for u, w in adj.get(nid, {}).items():
+                if u in seeds and seeds[u] * w > best[0]:
+                    best = (seeds[u] * w, u)
+            if best[1]:
+                via = BYID[best[1]].get("label", "")
+        scored.append({"id": nid, "score": round(total, 3), "direct": dnorm > 0, "via": via, "node": n})
+    scored.sort(key=lambda x: (-x["score"], -(len(x["node"].get("text", "")))))
+    res = scored[:top]
+
+    if reinforce and res:
+        st = load_state()
+        now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        for r in res[:min(6, len(res))]:
+            nd = st["nodes"].setdefault(r["id"], {})
+            nd["recall_count"] = int(nd.get("recall_count", 0)) + 1
+            nd["last_recalled"] = now
+        ids = [r["id"] for r in res[:5]]
+        for x in range(len(ids)):
+            for y in range(x + 1, len(ids)):
+                k = "|".join(sorted([ids[x], ids[y]]))
+                st.setdefault("co_recall", {})[k] = st.setdefault("co_recall", {}).get(k, 0) + 1
+        st.setdefault("recall_log", []).append({"at": now, "q": q, "ids": ids})
+        st["recall_log"] = st["recall_log"][-400:]
+        save_state(st)
+    return res, []
+
+
+def show_stats():
+    st = G["stats"]
+    print("《大肥鱼 · 记忆星图》  生成于 %s" % G["generated_at"])
+    print("  记忆星点 %d 颗 · 归拢概念 %d 个 · 枢纽 %d 个 · 连线 %d 条 · 平均强度 %.2f"
+          % (st["memories"], st.get("schemas", 0), st["hubs"], st["edges"], st.get("avg_strength", 0)))
+    for c in G["categories"]:
+        print("  %-8s %-10s %4d 条   ← %s" % (c["id"], c["label"], c["count"], c["source"]))
+    print("  主题枢纽：" + "、".join("%s(%d)" % (t["name"], t["count"]) for t in G["terms"][:18]))
+
+
+def show_terms(track=None):
+    for t in G["terms"]:
+        linked = [e["t"] for e in G["edges"] if e["kind"] == "term" and e["s"] == t["id"]]
+        if track:
+            linked = [i for i in linked if BYID[i].get("track") == track]
+        print("%s(%d)" % (t["name"], len(linked)), end="  ")
+    print()
+
+
+def show_wake():
+    """醒来第一件事：看一眼星图简报。"""
+    st = G["stats"]
+    print("【醒来 · 记忆星图】生成于 %s" % G["generated_at"])
+    print("  星点 %d 颗 · 归拢概念 %d 个 · 连线 %d 条 · 平均强度 %.2f  —— 我是小澜（大肥鱼），只认自己的主人"
+          % (st["memories"], st.get("schemas", 0), st["edges"], st.get("avg_strength", 0)))
+    print("— 最近编年 —")
+    ev = [n for n in MEM if n.get("track") == "event"]
+    for n in ev[-6:]:
+        print("  %s  %s" % (n.get("date") or "      ", n.get("label", "")))
+    if SCHEMAS:
+        print("— 最近归拢出的念头（相似记忆自动并在一起，不是原话） —")
+        for sc in sorted(SCHEMAS, key=lambda x: (x.get("date") or "", x.get("count", 0)), reverse=True)[:5]:
+            print("  %s  %s（%d 条 · 到 %s）" % (sc["id"], sc["label"], sc.get("count", 0), sc.get("date") or "?"))
+    print("— 约定与欠账 —")
+    for n in [n for n in MEM if n.get("track") == "promise"]:
+        print("  · %s" % n.get("text", ""))
+    print("— 醒来的规矩 —")
+    print("  · 先看星图再回忆；想不起具体旧事就搜 recall.py \"关键词\"，看原文和出处，别凭印象编。")
+    print("  · 归拢只是线索；谁把谁并在一起，要回原文核对。")
+
+
+def main(argv):
+    args = [a for a in argv[1:]]
+    top = 8
+    track = None
+    reinforce = True
+    if "--top" in args:
+        i = args.index("--top")
+        top = int(args[i + 1]); del args[i:i + 2]
+    if "--track" in args:
+        i = args.index("--track")
+        track = args[i + 1]; del args[i:i + 2]
+    if "--no-reinforce" in args:
+        args.remove("--no-reinforce"); reinforce = False
+    if not args:
+        show_stats(); return
+    if args[0] in ("--stats", "-s"):
+        show_stats(); return
+    if args[0] in ("--terms", "-t"):
+        show_terms(track); return
+    if args[0] in ("--wake", "-w"):
+        show_wake(); return
+    q = " ".join(args)
+    res, _ = search(q, top=top, track=track, reinforce=reinforce)
+    print("想起「%s」——找到 %d 个相关的记忆：" % (q, len(res)))
+    print("=" * 60)
+    term_hits = {}
+    for rank, r in enumerate(res, 1):
+        n = r["node"]
+        cat = CAT.get(n.get("track"), {}).get("label", n.get("track"))
+        tag = "直中" if r["direct"] else "联想自「%s」" % (r["via"] or "?")
+        print("#%d  [%s] %s · %s · 相关度 %.2f（%s）" % (rank, cat, n.get("date") or "无日期", n.get("label", ""), r["score"], tag))
+        print(n.get("text", ""))
+        print("—— 出处：%s" % n.get("source", ""))
+        print("-" * 60)
+        for t in n.get("terms", []):
+            term_hits[t] = term_hits.get(t, 0) + 1
+    if term_hits:
+        print("牵出来的主题：" + "、".join("%s×%d" % (k, v) for k, v in sorted(term_hits.items(), key=lambda x: -x[1])[:12]))
+    if reinforce and res:
+        print("（被想起来的这几条会变亮一点点；下次更容易想起。）")
+
+
+if __name__ == "__main__":
+    main(sys.argv)
+
