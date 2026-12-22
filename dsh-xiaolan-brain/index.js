@@ -171,7 +171,7 @@ function wakeBrief() {
     mindBrief(),
     bodyBrief(),
     '想不起旧事时用 xiaolan_brain 的 recall 查原文与出处；归拢概念只是线索，不能当成新事实。收尾用 remember 把当轮进展记到 daily/project，长期有效的事才写 key（只入星图，不再整份注入）。',
-    '[[sticker:auto]] 或 [[sticker:情绪词]] 发一张表情；[[voice: 文本]] 让这句话用声音说（一次最多一条）。',
+    '[[sticker:auto]] 或 [[sticker:情绪词]] 发一张表情。',
   ]
   return lines.filter(Boolean).join('\n')
 }
