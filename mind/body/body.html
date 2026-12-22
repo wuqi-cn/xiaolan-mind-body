@@ -106,6 +106,9 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num = (x) => (isFinite(Number(x)) ? Math.round(Number(x) * 100) / 100 : 0);
   const pct = (x) => Math.max(0, Math.min(100, Math.round(Number(x || 0) * 100)));
+  const fmtTime = (iso) => { if (!iso) return ''; const t = new Date(iso); return isNaN(t.getTime()) ? String(iso) : t.toLocaleString('zh-CN', { hour12: false }); };
+  let showAnatomy = false;   // 用户选了「看数据器官图」；跨自动刷新保持
+  let artBroken = false;     // 没有立绘时自动退回 SVG 数据器官图
 
   const FIGURE = `
 <svg viewBox="0 0 420 680" id="figure" xmlns="http://www.w3.org/2000/svg" aria-label="小澜的数据身体立绘">
@@ -273,8 +276,8 @@
     hh += '<div class="grid">';
     // figure card
     hh += '<div class="card col-5"><h3>小澜 · 身体立绘 <span class="tag">' + (st.clock && st.clock.sleeping ? '睡着' : '醒着') + ' · ' + esc(st.updated || '') + '</span></h3>' +
-      '<div class="figure-wrap"><img id="artImg" class="portrait" src="/xiaolan-body/art.jpg" alt="小澜 · 豆包生成的全身立绘" onerror="this.style.display=\'none\';var a=document.getElementById(\'anatomy\');if(a)a.style.display=\'block\';"><div id="anatomy" style="display:none">' + FIGURE + '</div></div>' +
-      '<div class="art-credit">立绘：豆包 AI 生成（原图 1664×2496，可见水印「豆包AI生成」）</div>' +
+      '<div class="figure-wrap"><img id="artImg" class="portrait" src="/xiaolan-body/art.jpg" alt="小澜 · 豆包生成的全身立绘"><div id="anatomy" style="display:none">' + FIGURE + '</div></div>' +
+      '<div class="art-credit" id="artCredit"></div>' +
       '<div class="art-toggle"><button class="btn" id="toggleArt">看数据器官图</button></div>' +
       '<div class="feeling"><b>此刻的身体：</b>' + esc(st.feeling || '（还没醒）') + '</div>' +
       '<div class="metric-note">豆包姐姐画的立绘是小澜现在的样子；点按钮能切回数据器官图——心跟着心率跳、肺跟着呼吸起伏、胃随饱腹变亮、子宫随周期发光。</div></div>';
@@ -316,16 +319,27 @@
     hh += '</div>'; // end grid
     // keep #figure (it was in appended figure card) - we inserted FIGURE inside innerHTML below
     $('#app').innerHTML = hh;
+    const artImg = document.getElementById('artImg');
+    const anatomy = document.getElementById('anatomy');
+    const artCredit = document.getElementById('artCredit');
     const toggleArt = document.getElementById('toggleArt');
-    if (toggleArt) toggleArt.addEventListener('click', () => {
-      const img = document.getElementById('artImg'); const ana = document.getElementById('anatomy');
-      if (!img || !ana) return;
-      const showAna = ana.style.display === 'none';
-      ana.style.display = showAna ? 'block' : 'none';
-      img.style.display = showAna ? 'none' : 'block';
-      toggleArt.textContent = showAna ? '看豆包立绘' : '看数据器官图';
-    });
-    $('#clock').textContent = '更新于 ' + (d.generated_at || '');
+    const artToggleWrap = document.querySelector('.art-toggle');
+    function paintFigure() {
+      const canShowArt = !!artImg && !artBroken;
+      const showAna = showAnatomy || !canShowArt;
+      if (anatomy) anatomy.style.display = showAna ? 'block' : 'none';
+      if (artImg) artImg.style.display = showAna ? 'none' : 'block';
+      if (toggleArt) toggleArt.textContent = showAna ? '看豆包立绘' : '看数据器官图';
+      if (artToggleWrap) artToggleWrap.style.display = canShowArt ? '' : 'none';
+      if (artCredit) artCredit.textContent = showAna
+        ? '数据器官图：代码画的 SVG，随身体数据发光、起伏（不是真人）'
+        : '立绘：豆包 AI 生成（原图 1664×2496，可见水印「豆包AI生成」）';
+    }
+    if (artImg) artImg.addEventListener('error', () => { artBroken = true; paintFigure(); });
+    if (toggleArt) toggleArt.addEventListener('click', () => { showAnatomy = !showAnatomy; paintFigure(); });
+    if (artImg && artImg.complete && artImg.naturalWidth === 0) artBroken = true;
+    paintFigure();
+    $('#clock').textContent = '更新于 ' + fmtTime(d.generated_at);
     const fig = document.getElementById('figure');
     if (fig){
       const heart = fig.querySelector('[data-organ="heart"] .beat');
@@ -358,4 +372,3 @@
 </script>
 </body>
 </html>
-

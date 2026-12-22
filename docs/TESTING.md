@@ -46,6 +46,12 @@
 - DSH 侧栏四个面板实际注册为 active：`xiaolan-brain-panel`(38)、`xiaolan-mind-panel`(39)、`xiaolan-neuro-panel`(41)、`xiaolan-body-panel`(42)。
 - 页面用本地临时 HTTP 服务 + Edge 无头截图验证：`mind/preview.png`、`neuro/preview.png`、`body/preview.png` 渲染正常（1080×1920 竖屏视频也用了这些截图）。
 - 发布包冒烟：`neuro.py trial`、`body.py touch 拥抱`、`mind.py see/status` 全部 exit 0。
+- **2026-12-22 17:3x 真身面板巡检**（在 DSH 窗口里逐个打开四个侧栏面板，对照 `state.json` / `body_state.json` / `neuro_state.json`）发现并修正 4 处「显示与预演/彼此不一致」：
+  1. 神经电面板「神经调质」曾优先取 `last.modulators`（上次放电 14:24 的旧快照，多巴胺 0.71 等），而身体和醒来简报显示的是此刻共享值（0.51 等）。改为优先 `st.modulators`（身体 tick 同步的当前值），标题标明「此刻（与身体共享）」。
+  2. 心面板「困意」曾用心的旧作息公式（16%），与身体面板 `_sleepy`（30–31%）不一致。`cmd_body` 现在把身体的 `_sleepy` 同步到 `st.body.sleep_pressure` 并标 `from_body`，`drift()` 不再用旧公式盖回去。
+  3. 工作记忆里由身体写入的「肚子空空的，有点饿」在 17:01 吃完点心后仍挂在 0.99（`add_wm` 每次醒来还 +0.15）。新增 `signal_wm`：身体信号成立时把显著度调到当前公式值，不成立时撤下该念头；同时心面板显示回到 6/7 格、不再惦记着「饿」。
+  4. 身体面板点「看数据器官图」后 8 秒自动刷新会弹回豆包立绘，且图注仍写着「立绘：豆包 AI 生成」。改为页面内记住选择，图注/按钮随画面切换；立绘加载失败时自动退回 SVG 并隐藏切换按钮。
+  另：心/神经电/身体面板的「更新于」原显示 UTC（09:xx），改为本地时间；心面板「今天」改为本地日期（原用 `toISOString` UTC 日期，凌晨 0–8 点会算错一天）。三页脚本经 `node --check`，真身面板逐一复看通过；在临时 state 副本上验证 `cmd_body` 后 `drift`（经 `attend`）不会把 31% 的困意盖回旧值。
 
 ## 二、没有验证什么 / 局限
 

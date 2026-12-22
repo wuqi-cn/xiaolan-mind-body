@@ -102,6 +102,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num = (x) => (Math.round(Number(x || 0) * 100) / 100).toFixed(2);
   const pct = (x) => Math.max(0, Math.min(100, Math.round(Number(x || 0) * 100)));
+  const fmtTime = (iso) => { if (!iso) return ''; const t = new Date(iso); return isNaN(t.getTime()) ? String(iso) : t.toLocaleString('zh-CN', { hour12: false }); };
   const MOD_ORDER = ['多巴胺','血清素','催产素','去甲肾上腺素','内啡肽','褪黑素','皮质醇'];
   const MOD_COLOR = {'多巴胺':'#ffd479','血清素':'#8ef0c8','催产素':'#ff8fc7','去甲肾上腺素':'#7fe3ff','内啡肽':'#b8a3ff','褪黑素':'#9db9ff','皮质醇':'#ff9f8a'};
   const MOD_WHY = {'多巴胺':'想要、期待、追逐','血清素':'稳、满足、耐心','催产素':'依恋、信任、贴贴','去甲肾上腺素':'警觉、激动、注意','内啡肽':'镇痛、柔软、飘飘','褪黑素':'困意、夜、休息','皮质醇':'压力、紧绷、威胁'};
@@ -200,7 +201,8 @@
   function render(d){
     const st = d.state || {};
     const last = st.last || null;
-    const mods = (last && last.modulators) || st.modulators || {};
+    // 调质显示的是「此刻」的共享调质（身体 tick 会同步进来）；last.modulators 是上次放电时的旧快照，不能拿来当现在
+    const mods = st.modulators || (last && last.modulators) || {};
     const layout = st.layout || { regions: [], neurons: [] };
     const trials = st.trials || [];
     let h = '';
@@ -211,9 +213,9 @@
       '<div class="legend">' + layout.regions.map(r => '<span><i style="background:' + r.color + '"></i>' + esc(r.name) + ' · ' + r.size + '</span>').join('') + '</div></div>';
     // modulators & readout
     h += '<div style="grid-column:span 4;display:flex;flex-direction:column;gap:16px">';
-    h += '<div class="card"><h3>神经调质 <span class="tag">7 种化学信使</span></h3>';
+    h += '<div class="card"><h3>神经调质 <span class="tag">7 种化学信使 · 此刻（与身体共享）</span></h3>';
     MOD_ORDER.forEach(m => { const v = Number(mods[m] || 0); h += '<div class="mod"><div class="l"><span>' + m + '</span><b>' + num(v) + '</b></div><div class="b"><i style="width:' + pct(v) + '%;background:' + MOD_COLOR[m] + '"></i></div><div class="why">' + MOD_WHY[m] + '</div></div>'; });
-    h += '</div>';
+    h += '<div class="empty" style="margin-top:8px;font-size:11px">此刻的值随身体一起变；上次放电那一刻的调质是当时的快照，不在这里当现在用。</div></div>';
     h += '<div class="card"><h3>网络自己的模拟读数 <span class="tag">由放电算出</span></h3>';
     if (last && last.readout){ h += '<div class="gauges">' + Object.entries(last.readout).map(kv => '<div class="g"><div class="l"><span>' + esc(kv[0]) + '</span><b>' + num(kv[1]) + '</b></div><div class="b"><i style="width:' + pct(kv[1]) + '%"></i></div></div>').join('') + '</div>'; }
     else h += '<div class="empty">还没有试验。</div>';
@@ -252,7 +254,7 @@
 
     h += '</div>';
     $('#app').innerHTML = h;
-    $('#clock').textContent = '更新于 ' + (d.generated_at || '');
+    $('#clock').textContent = '更新于 ' + fmtTime(d.generated_at);
     setAnim(st);
     drawNet();
   }

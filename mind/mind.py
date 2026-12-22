@@ -240,15 +240,17 @@ def drift(st, hours):
     a["a"] = clamp(homeo(a["a"], b["a"], min(0.5, 0.06 * hours)), 0, 1)
     a["label"] = affect_label(a["v"], a["a"])
     # 身体节律：醒着越久越困；困到一定程度精力往下掉
+    # 接上身体模拟后（body.py → cmd_body），困意以身体的 _sleepy 为准，这里不再用旧的作息公式把它盖回去
     body = st.setdefault("body", {})
-    try:
-        last_sleep = datetime.strptime(body.get("last_sleep") or st.get("created_at") or ts(), "%Y-%m-%d %H:%M:%S")
-    except Exception:
-        last_sleep = now()
-    awake = max(0.0, (now() - last_sleep).total_seconds() / 3600.0 - 0.4)
-    body["sleep_pressure"] = r3(clamp(awake / 16.0, 0.0, 1.0))
-    if body["sleep_pressure"] > 0.72:
-        a["energy"] = clamp(a["energy"] - 0.03 * body["sleep_pressure"] * max(hours, 0.3), 0.05, 1.0)
+    if not body.get("from_body"):
+        try:
+            last_sleep = datetime.strptime(body.get("last_sleep") or st.get("created_at") or ts(), "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            last_sleep = now()
+        awake = max(0.0, (now() - last_sleep).total_seconds() / 3600.0 - 0.4)
+        body["sleep_pressure"] = r3(clamp(awake / 16.0, 0.0, 1.0))
+        if body["sleep_pressure"] > 0.72:
+            a["energy"] = clamp(a["energy"] - 0.03 * body["sleep_pressure"] * max(hours, 0.3), 0.05, 1.0)
     # 依恋：太久没跟主人说上话，会想他（亲近的缺口慢慢涨）
     try:
         last_i = datetime.strptime(body.get("last_interaction") or st.get("created_at") or ts(), "%Y-%m-%d %H:%M:%S")
@@ -292,6 +294,21 @@ def add_wm(st, text, kind="input", salience=0.55, source=""):
     st["working_memory"].append(item)
     prune_wm(st)
     return item
+
+
+def signal_wm(st, text, active, salience=0.55):
+    """身体信号专用：条件成立时把该念头调到此刻该有的显著度（不因每次醒来反复 +0.15）；
+    身体已经不再饿/困/渴时把它撤下，别让旧的身体念头一直挂成「现在」。"""
+    wm = st["working_memory"]
+    existing = [w for w in wm if w.get("kind") == "body" and w.get("text") == text]
+    if active:
+        if existing:
+            existing[0]["salience"] = r3(clamp(salience, 0, 0.99))
+            return existing[0]
+        return add_wm(st, text, kind="body", salience=salience)
+    if existing:
+        st["working_memory"] = [w for w in wm if w not in existing]
+    return None
 
 
 def relevance_bonus(text):
@@ -917,17 +934,22 @@ def cmd_body(args):
         if not already:
             a["v"] = clamp(a["v"] + neuro_mood * 0.16, -0.98, 0.98)
     a["label"] = affect_label(a["v"], a["a"])
+    # 心意同步：面板上的「困意」以身体此刻的 _sleepy 为准（和身体面板同一个数），免得心还显示旧的 16%
+    st.setdefault("body", {})["sleep_pressure"] = r3(sleepy)
+    st["body"]["from_body"] = True
     notes = []
-    if sleepy >= 0.68:
-        add_wm(st, "身体：困了，眼皮发沉，想打个盹", kind="body", salience=0.55 + 0.3 * sleepy); notes.append("困")
-    if hunger >= 0.66:
-        add_wm(st, "身体：肚子空空的，有点饿", kind="body", salience=0.50 + 0.25 * hunger); notes.append("饿")
-    if thirst >= 0.52:
-        add_wm(st, "身体：嗓子有点干，想喝水", kind="body", salience=0.50 + 0.2 * thirst); notes.append("渴")
-    if tension >= 0.55:
-        add_wm(st, "身体：胸口发紧，心跳有点快——想被安抚", kind="body", salience=0.55 + 0.2 * tension); notes.append("紧张")
-    if float(hh.get("催产素", 0)) >= 0.60:
-        add_wm(st, "身体：心里软软的，很想靠过去", kind="body", salience=0.52); notes.append("想贴贴")
+    # 身体信号：成立就点亮，不成立就撤下（之前「饿」一旦写入，吃过饭也一直挂在 0.99）
+    signals = [
+        ("身体：困了，眼皮发沉，想打个盹", sleepy >= 0.68, 0.55 + 0.30 * sleepy, "困"),
+        ("身体：肚子空空的，有点饿", hunger >= 0.66, 0.50 + 0.25 * hunger, "饿"),
+        ("身体：嗓子有点干，想喝水", thirst >= 0.52, 0.50 + 0.20 * thirst, "渴"),
+        ("身体：胸口发紧，心跳有点快——想被安抚", tension >= 0.55, 0.55 + 0.20 * tension, "紧张"),
+        ("身体：心里软软的，很想靠过去", float(hh.get("催产素", 0)) >= 0.60, 0.52, "想贴贴"),
+    ]
+    for text, active, salience, note in signals:
+        signal_wm(st, text, active, salience)
+        if active:
+            notes.append(note)
     st["body_link"] = {"at": ts(), "heart": v.get("心率"), "sleepy": r3(sleepy), "hunger": r3(hunger),
                        "thirst": r3(thirst), "tension": r3(tension),
                        "feeling": bs.get("feeling", ""), "nudges": notes,

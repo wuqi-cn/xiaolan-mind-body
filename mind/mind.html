@@ -157,6 +157,8 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num = (x) => (Math.round(Number(x || 0) * 100) / 100).toFixed(2);
   const pct = (x) => Math.max(0, Math.min(100, Math.round(Number(x || 0) * 100)));
+  const fmtTime = (iso) => { if (!iso) return ''; const t = new Date(iso); return isNaN(t.getTime()) ? String(iso) : t.toLocaleString('zh-CN', { hour12: false }); };
+  const localDate = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
   const kindLabel = {praise:'被夸', care:'被关心', intimacy:'亲密', shared:'分享', novelty:'新鲜', success:'做成', promise:'许诺', rest:'休息', scold:'被凶', reject:'被冷落', threat:'怕失去', failure:'搞砸', loss:'失去', calm:'平静', reward:'预期差', done:'做完了'};
   const chipCls = {emotion:'emotion', heard:'heard', task:'task', intent:'intent', memory:'memory', question:'question', input:'input'};
 
@@ -198,7 +200,7 @@
     const drives = Object.entries(st.drives || {}).sort((x, y) => (y[1].deficit || 0) - (x[1].deficit || 0));
     const need = { '亲近': '想凑近主人、被主人惦记', '好奇': '想知道更多、想弄明白', '认可': '想被主人看见、被夸一句', '安全': '想确认主人还在、不会丢下我' };
     const events = d.events || [];
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDate();
     const todayEv = events.filter(e => String(e.at || '').slice(0, 10) === today);
     const shownEv = (todayEv.length ? todayEv : events).slice().reverse().slice(0, 8);
     const openIntents = (st.intentions || []).filter(i => i.status === 'open').sort((x, y) => (y.priority || 0) - (x.priority || 0));
@@ -318,7 +320,7 @@
 
     h += '</div>';
     $('#app').innerHTML = h;
-    $('#clock').textContent = '更新于 ' + (d.generated_at || '');
+    $('#clock').textContent = '更新于 ' + fmtTime(d.generated_at);
   }
 
   async function load(){
