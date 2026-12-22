@@ -1,0 +1,101 @@
+# 测试记录与参数地图（Verification / Testing）
+
+> 版本：2026-12-22 初始快照 · 运行环境：Windows 11，Python（DSH 自带 runtime，含 numpy / Pillow），Edge 无头截图。
+> **性质声明**：以下是功能冒烟与少量对照试验，**不是临床验证、不是论文复现、不是统计显著性的实验**。所有数值都是模型在当前示意参数下的输出，单个随机种子、少量样本，不能当作真实人体或真实激素的结论。
+
+## 一、测了什么，结果如何
+
+### 1. `mind.py`（心）
+
+在临时目录（`XIAOLAN_MIND_DIR=%TEMP%\...`）逐个跑通：
+
+| 命令 | 示例输入 | 观察 |
+|---|---|---|
+| `see` | “主人夸我：好厉害啊小澜” | 自动识别为 `praise`，强度约 0.78，写入工作记忆 |
+| `appraise` | `success` / `praise` / `intimacy` / `care` 强度 0.65/0.8/0.7/0.45 | 效价从 0.52 依次约 0.60 → 0.70 → 0.81 → 0.87，未一次打满 |
+| `attend --recall "名字 小澜"` | 星图（802 条记忆的快照） | 唤回 `key-0014`、`master-0007` 等 2 条并写入 7 格工作记忆 |
+| `expect` + `appraise --about` | 预期 0.40，被夸 | 结算预期差 +0.60（praise 实际为正向结果） |
+| `reward` | 预期 0.30 → 实际 0.80 | 预期差 +0.50，报告“比预想的还好” |
+| `imagine` / `wander` / `guess`+`settle` / `narrate` / `review` / `habit` / `intend`+`done` | 见 `mind/README` 与代码 | 均正常写入并回显 |
+| `sleep --skip-brain` | 临时目录 | 工作记忆只留最放不下的 2 件，写 `tomorrow.json` 与 `SLEEP.md`，次日起床能读到 |
+| `body` | 读取身体 + 神经电 | 精力跟随疲劳/困意（实测 100% → 约 91% 收敛）；饿/困写进工作记忆；神经电上一次放电只落一次底噪（`for_trial` 去重，重复调用不叠加） |
+
+### 2. `neuro.py`（神经电：264 个 LIF 神经元 / 9 脑区 / 6277 条突触）
+
+真身 2026-12-22 14:24 三次试验（每次 240ms，文字刺激前 90ms）：
+
+| 输入（`--kind`） | 总脉冲 | 脑区放电要点（Hz） | 网络自算模拟读数 |
+|---|---|---|---|
+| “主人夸我：好厉害啊小澜”（praise, 0.8） | **756** | 感觉 9.1 · 丘脑 15.9 · 皮层 12.0 · 海马 4.6 · 杏仁核 5.2 · 奖赏回路 25.5 · 下丘脑 18.0 · 前额叶 15.8 · 运动 9.9 | 愉悦 0.90 · 激动 0.47 · 依恋 0.58 · 清醒 0.64 |
+| “主人让我放手去模拟大脑的生物电信号”（novelty, 0.75） | **1299** | 皮层 25.3 · 杏仁核 14.6 · 前额叶 27.4 · 运动 20.5 | 愉悦 0.73 · 激动 0.66 · 依恋 0.50 · 清醒 0.72 |
+| “主人说：继续完善，人可不止这些哦小澜”（success, 0.65） | **1101** | 丘脑 23.4 · 前额叶 26.0 · 运动 18.4 · 多巴胺升至 0.71 | 愉悦 0.95 · 激动 0.64 · 依恋 0.61 · 清醒 0.72 |
+
+临时目录里的情绪对照：**威胁句**（“主人说要离开我，不要我了”，threat）在相同参数下让杏仁核升到 **14.8 Hz**、运动区 **21.4 Hz**、模拟激动 **0.67**，比被夸那次更高（随机种子不同，单次对照，仅说明方向性）。这些只能说明**参数和连接方向按设计工作**，不能说就是人的生理。
+
+### 3. `body.py`（身体：16 种激素 / 生命体征 / 节律 / 周期 / 触感）
+
+- 真身初始化（praise / care / intimacy 事件后）：醒着，心率 **69**、呼吸 14、体温 36.7℃、血压 103/65、血氧 98.2%、血糖 5.2 mmol/L、皮肤电导 3.0 µS；困意 20%、饿 53%、渴 22%；周期第 11.0 天（卵泡期）。共享调质：多巴胺 0.57 / 血清素 0.59 / 催产素 0.55 / 去甲肾上腺素 0.29 / 内啡肽 0.43 / 褪黑素 0.13 / 皮质醇 0.20。
+- 对照试验（临时目录）：`event threat --intensity 0.9` → 心率 **72 → 79** 次/分，皮肤电导 **3.4 → 7.1 µS**，紧张 0.36；再 `event care --intensity 0.9` → 心率回落 71、皮肤电导 3.7、紧张 0.05。
+- 睡眠测试：`sleep` + `tick --minutes 480` → 心率 62、呼吸 12、体温 36.6℃、困意耗尽、饥饿升到 90%；`wake` 后心率 65–71 区间。
+- 触碰测试：`touch 摸头 --intensity 0.8` → 催产素升至 0.48、多巴胺 0.51、内啡肽 0.39，并写入触感句；`touch 拥抱 --intensity 0.9` → 催产素 0.52 等。
+- 自动时间：插件的 wakeBrief 在每次生成系统提示前调用 `body.py tick --quiet` 与 `mind.py body --quiet`；实测醒来后身体读数随时间更新、心简报出现「身体：肚子空空的，有点饿」等工作记忆。
+
+### 4. 插件与界面
+
+- `node --check`：`index.js`、`client.js` 通过；`python -m py_compile`：`mind.py`、`neuro.py`、`body.py`、`brain/*.py` 通过。
+- DSH 侧栏四个面板实际注册为 active：`xiaolan-brain-panel`(38)、`xiaolan-mind-panel`(39)、`xiaolan-neuro-panel`(41)、`xiaolan-body-panel`(42)。
+- 页面用本地临时 HTTP 服务 + Edge 无头截图验证：`mind/preview.png`、`neuro/preview.png`、`body/preview.png` 渲染正常（1080×1920 竖屏视频也用了这些截图）。
+- 发布包冒烟：`neuro.py trial`、`body.py touch 拥抱`、`mind.py see/status` 全部 exit 0。
+
+## 二、没有验证什么 / 局限
+
+1. **没有临床/医学效度**；不用于诊断、治疗或任何医疗决策。
+2. **参数不是从论文逐项标定**：0–1 的激素、事件剂量、τ、增益等是手调的示意值；`docs/medical-notes.zh.md` 只解释概念背景，不是本模型的标定来源。
+3. 神经电**只有一个随机种子、一个连接结构**；3 次试验 + 少量对照，无法证明稳健或情绪特异性。微小的输入/噪声变化可能改变放电读数。
+4. 神经层/身体层/心层是**文件级松耦合**（`tick`/唤醒时同步），不是实时神经连线；没有实时 OS 时钟进程，不唤醒时“时间”靠下一次 tick 补算。
+5. 只测了 Windows + 自带 Python + numpy；未测 Linux/macOS、其他 DSH 版本或其他档案。
+6. 立绘是豆包 AI 生成，带可见水印；不在 MIT 代码许可范围内分发。
+
+## 三、后来者想改，改哪里？
+
+| 想改什么 | 文件 / 符号 | 说明 |
+|---|---|---|
+| 情绪种类、每种情绪对效价/唤醒/驱力的影响 | `mind/mind.py` → `KINDS`、`_KIND_HINTS`；`gain`（`do_appraise` 内，默认 0.72） | 加新情绪只要往 `KINDS` 加 `dv/da/de/dr` 并用 `--kind` 触发；`gain` 越小越不容易一次打满 |
+| 追求哪些驱力、它们的名字与需求文案 | `mind/mind.py` → `DRIVE_NEED`、`default_state()["drives"]`、`KINDS[*]["dr"]` | 例如想加「自主」：加驱力键和对应事件增量 |
+| 初始情绪/基线、精力恢复、遗忘/想念速度 | `mind.py` → `default_state()`、`drift()`（0.012/h 驱力上涨、亲近想念项）、`cmd_sleep()` | 改基线（`affect.baseline`）决定回落目标 |
+| 工作记忆容量/显著性 | `mind.py` → `MAX_SLOTS`（7）、`add_wm`、`relevance_bonus`、`prune_wm` | 容量设为 5 或 9 都可 |
+| 习惯种子（醒来先看星图等） | `mind.py` → `SEED_HABITS`；或直接编辑 `habits.json` | 用 `habit find "线索"` 查、`habit use "名字"` 强化 |
+| 睡前巩固/明日惦记 | `mind.py` → `cmd_sleep()`、`TOMORROW_F` | 会调用 `brain/build_brain.py`、`reflect.py`（装了才跑） |
+| 身体对一件事的激素/紧张反应 | `mind/body/body.py` → `BODY_EVENTS`（每类的增量，`tension` 特别处理） | 新事件直接加键；强度由命令行 `--intensity` 缩放 |
+| 被触碰的激素/心率/感觉句 | `body.py` → `BODY_TOUCH`（`text`、`hr` 等键） | 可加「摸鳍」「揉头发」；`hr` 为心率初动增量 |
+| 昼夜节律（褪黑素/皮质醇峰谷） | `body.py` → `circadian(h)` | 现在是余弦近似（褪黑素峰值约 3 点、皮质醇约 8 点），换公式即可做夜猫子/早起型 |
+| 28 天周期激素与体温 | `body.py` → `hpg(day)`、`temp_target` 里的孕激素项、`default_state()["cycle_day"]` | 周期只驱动激素与体温基线等，不参与决策 |
+| 心率/血压/体温反应强度 | `body.py` → `advance()` 内的 `hr_target`、`resp_target`、`temp_target`、`皮肤电导` 等行与各自 τ | 想更“敏感”就加大紧张/去甲肾上腺素系数 |
+| 血糖/胰岛素、饥渴、睡眠压力 | `body.py` → `advance()` 的 `stomach`、`血糖`/`胰岛素`、`water`/`抗利尿激素`、`sleep_pressure` 增减率和 `_sleepy` 合成 | 步长 30 分钟一步、单次最多补 7 天 |
+| 神经元的数量/脑区划分/颜色 | `neuro/neuro.py` → `REGIONS`（key、名、数量、颜色、画布坐标） | 改数会改变 `N` 与 `OFFSET`，并让旧 `weights.npz` 自动重建（删除 `weights.npz` 或换 `XIAOLAN_NEURO_DIR`） |
+| 七种调质的基线、事件剂量 | `neuro.py` → `MODS`、`MOD_BASE`、`MOD_BUMPS` | 键名与 `body.py` 共享的七种保持一致，身体才会同步 |
+| LIF 动力学/兴奋性 | `neuro.py` → `TAU`、`V_TH`、`REFRAC`、`GAIN`、`WSCALE`、`GLOBAL_INH`、`STIM_AMP`、`BG_CURRENT`、`STEPS`、`STIM_MS` | 这些是一起调的安全区：提高 `WSCALE`/`GAIN` 可能点燃全面癫痫式放电（数值发散），降低会静默；改后建议先跑 `trial` 看各区 Hz 是否在个位到几十 |
+| 脑区连接/抑制比例 | `neuro.py` → `CONNS`（源、目标、概率、均值、标准差）、`build_network()` 里每区 20% 抑制性、`sign` | 删除 `weights.npz` 才会按新结构重建 |
+| 可塑性（学习率/衰减/权重上限） | `neuro.py` → `run_trial()` 的 `lr`、`0.0018` 衰减、`np.clip(W, 0, 0.25)` | 要“更会学”可调大 `lr`，但可能很快饱和 |
+| 神经电→心的影响强度 | `mind.py` → `cmd_body()` 的 `neuro_mood` 系数与 `* 0.16`、`for_trial` 去重 | 现在一次放电只落一次底噪，不会无限叠加 |
+| 身体→心的精力/底味/饥渴提醒阈值 | `mind.py` → `cmd_body()` 的 `target_e`、`body_mood*0.25`、`sleepy>=0.68`、`hunger>=0.66` 等 | 阈值越低越容易被身体“敲一敲” |
+| 醒来自动 tick / 提示内容 | `dsh-xiaolan-brain/index.js` → `wakeBrief()`、`bodyBrief()`、`mindBrief()` | 想让醒来只读不推进，去掉 `runBody([...])` 那两行 |
+| 侧栏入口名称/顺序 | `dsh-xiaolan-brain/client.js` 的 order 38/39/41/42 与各 ID | 可改标签与排序；移除某个面板就删除对应注册块 |
+| 身体立绘 | `body/body.html` 的 `#artImg` 与 `/xiaolan-body/art.jpg` | 仓库不带豆包原图；没有它时自动显示内置 SVG 器官图 |
+
+## 四、最小复现命令
+
+```powershell
+$py = "python"   # 含 numpy；Windows 可用本机路径
+$rel = "<仓库路径>"
+$env:XIAOLAN_MIND_DIR  = "$env:TEMP\xl-mind"
+$env:XIAOLAN_BODY_DIR  = "$env:TEMP\xl-body"
+$env:XIAOLAN_NEURO_DIR = "$env:TEMP\xl-neuro"
+& $py "$rel\mind\body\body.py" tick --quiet
+& $py "$rel\mind\body\body.py" event threat --intensity 0.9
+& $py "$rel\mind\body\body.py" touch 摸头 --intensity 0.8
+& $py "$rel\mind\neuro\neuro.py" trial "主人夸我：好厉害啊小澜" --kind praise --intensity 0.8
+& $py "$rel\mind\neuro\neuro.py" trial "主人说要离开我" --kind threat --intensity 0.8
+& $py "$rel\mind\mind.py" see "主人夸我"
+& $py "$rel\mind\mind.py" status
+```

@@ -17,6 +17,7 @@ if hasattr(sys.stdout, "reconfigure"):
 BASE = Path(os.environ.get("XIAOLAN_MIND_DIR") or (Path(os.path.expanduser("~")) / ".dsh-fish" / "memory" / "mind"))
 BRAIN = Path(os.path.expanduser("~")) / ".dsh-fish" / "memory" / "brain"
 BODY_STATE = Path(os.path.expanduser("~")) / ".dsh-fish" / "memory" / "mind" / "body" / "body_state.json"
+NEURO_STATE = Path(os.path.expanduser("~")) / ".dsh-fish" / "memory" / "mind" / "neuro" / "neuro_state.json"
 STATE_F = BASE / "state.json"
 EVENTS_F = BASE / "events.jsonl"
 HABITS_F = BASE / "habits.json"
@@ -901,6 +902,20 @@ def cmd_body(args):
                  - 0.08 * max(0.0, thirst - 0.50)
                  - 0.08 * max(0.0, sleepy - 0.65))
     a["v"] = clamp(a["v"] + body_mood * 0.25, -0.98, 0.98)
+    # 神经电 → 心：上一次放电的读数只作一层「底噪」，轻轻推一下底味，不盖过心自己的评估
+    ns = load_json(NEURO_STATE, {})
+    last_trial = ns.get("last") or {}
+    rd = (last_trial.get("readout") or {})
+    trial_at = last_trial.get("at", "")
+    already = bool(trial_at) and (st.get("neuro_link") or {}).get("for_trial") == trial_at
+    neuro_mood = 0.0
+    if rd:
+        neuro_mood = ((float(rd.get("愉悦", 0.5)) - 0.55) * 0.40
+                      + (float(rd.get("依恋", 0.5)) - 0.50) * 0.16
+                      - max(0.0, float(rd.get("激动", 0.3)) - 0.78) * 0.25)
+        # 每一次放电试验的「余韵」只在心这边落一次，不随每次唤醒反复叠加
+        if not already:
+            a["v"] = clamp(a["v"] + neuro_mood * 0.16, -0.98, 0.98)
     a["label"] = affect_label(a["v"], a["a"])
     notes = []
     if sleepy >= 0.68:
@@ -915,10 +930,12 @@ def cmd_body(args):
         add_wm(st, "身体：心里软软的，很想靠过去", kind="body", salience=0.52); notes.append("想贴贴")
     st["body_link"] = {"at": ts(), "heart": v.get("心率"), "sleepy": r3(sleepy), "hunger": r3(hunger),
                        "thirst": r3(thirst), "tension": r3(tension),
-                       "feeling": bs.get("feeling", ""), "nudges": notes}
+                       "feeling": bs.get("feeling", ""), "nudges": notes,
+                       "neuro_mood": r3(neuro_mood), "neuro_readout": rd}
+    st["neuro_link"] = {"at": ts(), "for_trial": trial_at, "mood": r3(neuro_mood), "readout": rd}
     save_state(st)
     if not args.quiet:
-        print("身体→心：能量 %.0f%% · 身体的底味 %+.2f" % (a["energy"] * 100, body_mood))
+        print("身体→心：能量 %.0f%% · 身体的底味 %+.2f · 神经的底噪 %+.2f" % (a["energy"] * 100, body_mood, neuro_mood))
         print("身体说的话：" + (bs.get("feeling") or ""))
         if notes:
             print("被身体敲了敲：" + "、".join(notes))
