@@ -232,14 +232,32 @@ function wakeBrief(opts = {}) {
   } else {
     lines.push(mindBrief())
     lines.push(bodyBrief())
-    lines.push('想不起旧事时用 xiaolan_brain 的 recall 查原文与出处；归拢概念只是线索，不能当成新事实。收尾用 remember 把当轮进展记到 daily/project，长期有效的事才写 key（只入星图，不再整份注入）。')
+    lines.push('想不起旧事时用 xiaolan_brain 的 recall 查原文与出处；归拢概念只是线索，不能当成新事实。收尾用 remember 把当轮进展记到 daily/project，长期有效的事才写 key（只入星图，不再整份注入）。吃喝/摸摸/夸奖等由本地自动结算，不用重复手写。')
     lines.push('[[sticker:auto]] 或 [[sticker:情绪词]] 发一张表情。')
   }
   return lines.filter(Boolean).join('\n')
 }
 
 // 供本地隔离测试直接调用
-export { wakeBrief, quietState }
+export { wakeBrief, quietState, runAutoSettle }
+
+function runAutoSettle(text, sessionId, seq) {
+  // 阶段三：把主人一句话交给本地 autosettle.py（意图词组+权重表 → body/mind/记忆），不调用 LLM
+  try {
+    const py = pickPython()
+    const payload = JSON.stringify({
+      text: String(text || '').slice(0, 4000),
+      session: sessionId == null ? '' : String(sessionId),
+      seq: seq == null ? null : Number(seq),
+    })
+    const r = spawnSync(py, [join(MIND, 'autosettle.py')], {
+      input: payload, encoding: 'utf8', timeout: 30000, cwd: MIND,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+    })
+    const out = ((r.stdout || '') + (r.stderr ? '\n[stderr] ' + r.stderr : '')).trim()
+    return { ok: r.status === 0, out }
+  } catch (err) { return { ok: false, out: String(err?.message ?? err) } }
+}
 
 function listSchemas() {
   const g = readGraph()
@@ -517,5 +535,24 @@ export function apply(ctx, config = {}) {
       try { scope.effect(() => scope.tools.register(makeTool(scope)), 'xiaolan-brain: tool') }
       catch (err) { loggerRef.warn?.('[xiaolan-brain] tool 注册失败：' + (err?.message ?? err)) }
     })
+    // 4) 本地自动结算（阶段三）：监听已提交的 user/message，用意图词组+权重表触发身体/心/关键句入记忆
+    try {
+      ctx.on('session/event', (session, event) => {
+        try {
+          if (!event || event.type !== 'user/message') return
+          const msg = event.data
+          if (!msg || msg.role !== 'user') return
+          const sk = msg.source && msg.source.kind
+          if (sk && sk !== 'user') return
+          const origin = session && session.header && session.header.origin
+          if (origin === 'subagent' || origin === 'side') return
+          const text = (Array.isArray(msg.content) ? msg.content : []).filter((b) => b && b.type === 'text').map((b) => String(b.text || '')).join('\n').trim()
+          if (!text) return
+          if (!existsSync(join(MIND, 'autosettle.py'))) return // 没装本地自动结算脚本就静默跳过
+          const r = runAutoSettle(text, session && session.id, event.seq)
+          if (!r.ok) loggerRef.warn?.('[xiaolan-brain] autosettle: ' + String(r.out || '').slice(-300))
+        } catch (err) { loggerRef.warn?.('[xiaolan-brain] autosettle listener: ' + (err?.message ?? err)) }
+      })
+    } catch (err) { loggerRef.warn?.('[xiaolan-brain] autosettle hook: ' + (err?.message ?? err)) }
   }
 }
