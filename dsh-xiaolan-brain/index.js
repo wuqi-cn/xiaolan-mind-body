@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 小澜的大脑 —— Host 半边
  * 把 ~/.dsh-fish/memory/brain 里的记忆星图接进 DSH：
  *   - 提供「小澜的大脑」可视化页面：GET /xiaolan-brain
@@ -18,7 +18,7 @@ const BRAIN = join(HOME, '.dsh-fish', 'memory', 'brain')
 const SELF = join(HOME, '.dsh-fish', 'memory')
 const MIND = join(SELF, 'mind')
 const DSH_MEM = join(HOME, '.dsh', 'memories')
-const PROJECT = 'outing-pocket'
+const PROJECT = process.env.XIAOLAN_PROJECT || 'outing-pocket'
 const PY_CANDIDATES = [
   process.env.DSH_XIAOLAN_PYTHON,
   join(HOME, '.dsh', 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'python', 'python.exe'),
@@ -147,6 +147,13 @@ function bodyBrief() {
   } catch { return '' }
 }
 
+function rulesBrief() {
+  try {
+    const t = readFileSync(join(SELF, 'rules.md'), 'utf8').replace(/^#.*$/gm, '').replace(/\s+/g, ' ').trim()
+    return t ? t.slice(0, 900) : ''
+  } catch { return '' }
+}
+
 function wakeBrief() {
   try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runBody(['tick', '--quiet'], 12000) } catch { /* 身体补算时间失败就跳过 */ }
   try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runMind(['body', '--quiet'], 10000) } catch { /* 身体→心同步失败就跳过 */ }
@@ -160,9 +167,11 @@ function wakeBrief() {
     `星图：${st.memories || 0} 条记忆，被归拢成 ${st.schemas || 0} 个念头簇，平均强度 ${st.avg_strength ?? '?'}。`,
     schemas.length ? '最近的念头簇（自动按相似归拢，不是原话，要核对原文）：' + schemas.map((s) => `${s.label}(${s.count})`).join('；') : '',
     promises.length ? '还挂着的约定：' + promises.map((p) => short(p.text, 46)).join(' / ') : '',
+    rulesBrief(),
     mindBrief(),
     bodyBrief(),
-    '想不起旧事时用 xiaolan_brain 的 recall 查原文与出处；归拢概念只是线索，不能当成新事实。回忆会加强被想起的记忆。',
+    '想不起旧事时用 xiaolan_brain 的 recall 查原文与出处；归拢概念只是线索，不能当成新事实。收尾用 remember 把当轮进展记到 daily/project，长期有效的事才写 key（只入星图，不再整份注入）。',
+    '[[sticker:auto]] 或 [[sticker:情绪词]] 发一张表情；[[voice: 文本]] 让这句话用声音说（一次最多一条）。',
   ]
   return lines.filter(Boolean).join('\n')
 }
@@ -204,16 +213,36 @@ function appendBullet(file, content) {
   return f
 }
 
+function appendKeyMemory(content) {
+  const now = new Date(); const pad = (x) => String(x).padStart(2, '0')
+  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  const dir = join(DSH_MEM, 'projects', PROJECT); mkdirSync(dir, { recursive: true })
+  const f = join(dir, 'KEY.md')
+  const cur = existsSync(f) ? readFileSync(f, 'utf8') : ''
+  const prefix = cur.trim().length ? (cur.endsWith('\n') ? '\n§\n' : '\n\n§\n') : ''
+  appendFileSync(f, prefix + `[${date}] ${content}\n`, 'utf8')
+  return f
+}
+function appendCorrection(content) {
+  const now = new Date(); const pad = (x) => String(x).padStart(2, '0')
+  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  const f = join(SELF, 'corrections.md')
+  const cur = existsSync(f) ? readFileSync(f, 'utf8') : ''
+  const prefix = cur.length && !cur.endsWith('\n') ? '\n' : ''
+  appendFileSync(f, prefix + `- ${date}：${content}\n`, 'utf8')
+  return f
+}
+
 function makeTool(ctx) {
   return {
     name: 'xiaolan_brain',
-    description: '小澜自己的大脑。recall：按线索想起记忆原文、出处和联想出来的事（会加强被想起的记忆）；remember：把新的一条写进自管记忆（daily/project/master/promise/self）并归拢星图；rebuild：重跑记忆星图归拢；reflect：生成睡前自省报告；stats：看星图统计；schemas：列出归拢概念。归拢只是线索，不能当作新事实。',
+    description: '小澜自己的大脑（唯一记忆系统）。recall：按线索想起记忆原文、出处和联想出来的事（会加强被想起的记忆）；remember：写入自管记忆并归拢星图——daily/project 记当轮进展，master 关于主人，promise 约定，self 自述，key 关键记忆（只入星图，不再整份注入），correction 更正；rebuild：重跑记忆星图归拢；reflect：生成睡前自省报告；stats：看星图统计；schemas：列出归拢概念。归拢只是线索，不能当作新事实。',
     parameters: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['recall', 'remember', 'rebuild', 'reflect', 'stats', 'schemas'], description: '要做什么' },
         query: { type: 'string', description: 'recall 的线索或问题' },
-        target: { type: 'string', enum: ['daily', 'project', 'master', 'promise', 'self'], description: 'remember 写到哪一轨' },
+        target: { type: 'string', enum: ['daily', 'project', 'master', 'promise', 'self', 'key', 'correction'], description: 'remember 写到哪一轨' },
         content: { type: 'string', description: 'remember 的内容' },
         top: { type: 'number', description: 'recall 返回几条（默认 6）' },
       },
@@ -244,6 +273,8 @@ function makeTool(ctx) {
           else if (target === 'master') f = appendBullet('master.md', content)
           else if (target === 'promise') f = appendBullet('promises.md', content)
           else if (target === 'self') f = appendBullet('self.md', content)
+          else if (target === 'key') f = appendKeyMemory(content)
+          else if (target === 'correction') f = appendCorrection(content)
           else return { ok: false, text: '未知的 target。' }
           const rb = runPy('build_brain.py')
           return { ok: true, text: `已记下（${target}）→ ${f}\n星图已归拢：${rb.ok ? '成功' : '失败：' + rb.out.slice(-300)}` }
@@ -423,4 +454,3 @@ export function apply(ctx, config = {}) {
     })
   }
 }
-

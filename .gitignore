@@ -1,4 +1,16 @@
 # 运行数据与私人内容——永远不要提交
+# 小澜的记忆、状态、规则、日记、图谱、自述与立绘都只留在本机，不进 git。
+**/rules.md
+**/master.md
+**/promises.md
+**/self.md
+**/corrections.md
+**/inspiration.md
+**/timeline/
+**/daily/
+**/KEY.md
+**/MEMORY.md
+**/SUGGESTIONS.jsonl
 *.jsonl
 **/state.json
 **/neuro_state.json
@@ -18,6 +30,7 @@
 **/art.png
 **/art.jpg
 **/preview.png
+**/mind/body/art.*
 __pycache__/
 *.pyc
 node_modules/

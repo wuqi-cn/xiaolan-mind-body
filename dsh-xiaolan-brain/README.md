@@ -1,0 +1,13 @@
+# dsh-xiaolan-brain
+
+小澜的大脑：DSH 插件（Host + Client）。把 `~/.dsh-fish/memory/brain/` 的记忆星图 v2 接进 DSH：侧栏「小澜的大脑」可视化面板 + `xiaolan_brain` 工具 + 每轮「醒来简报」注入。
+
+- Host：`index.js`（webServer 路由 `/xiaolan-brain`、`/api/xiaolan-brain/*`；systemPrompt 简报；工具 recall/remember/rebuild/reflect/stats/schemas，remember 支持 daily/project/master/promise/self/key/correction）
+- Client：`client.js`（sidebar.panellist + main 面板，iframe 同源星图，顶栏「重新归拢」）
+- 依赖：Python（DSH 运行时自带），大脑脚本在 `~/.dsh-fish/memory/brain/`。
+
+## 全家桶
+
+这个 bundle 把原先分别安装的插件行收进同一个 `cordis.patch.yml`（identity、dsh-fish、pet、stamina-pet、whale-galgame、whale-widget、boot-animation、aqua、dshmarket + 本包）。原 bundle 已停用，依赖仍在 profile 的 node_modules 里；只启用 `dsh-xiaolan-brain` 一个第三方 bundle。详细表格见 `docs/DETAIL.md`。
+
+**记忆只有一套**：2026-12-22 起 `dsh-memory-evolve` 从 bundle 退场，每日/项目/关键记忆由本插件读写（同一批文件），每轮只注入星图简报 + `~/.dsh-fish/memory/rules.md` 里的常驻铁律；`dsh-identity` 只保留人格与语音/表情通道，自己那套记忆注入已关闭。私有记忆、状态和规则文件只在本机，不进仓库。

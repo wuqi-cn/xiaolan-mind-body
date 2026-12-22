@@ -17,12 +17,12 @@
 - 面板顶栏「重新归拢」会调用 `build_brain.py` 重建星图并刷新。
 - 给 AI 的工具 `xiaolan_brain`：
   - `recall`（query、top）：想起相关原文与联想，并加强被想起的记忆
-  - `remember`（target=daily/project/master/promise/self、content）：写入自管记忆并自动归拢
+  - `remember`（target=daily/project/master/promise/self/key/correction、content）：写入自管记忆并自动归拢；`key` 进关键记忆（只入星图，不再整份注入），`correction` 进更正记录
   - `rebuild`：重建 `graph.json` / `index.html` / `BRAIN.md`
   - `reflect`：生成并返回 `REFLECT.md`
   - `stats`：记忆数、概念簇数、平均强度、情绪分布
   - `schemas`：列出归拢概念及其成员
-- 每轮系统提示里会注入一小段「醒来简报」：最近的念头簇、还挂着的约定、回忆前先核对原文。
+- 每轮系统提示里会注入一小段「醒来简报」：最近的念头簇、还挂着的约定、`rules.md` 里的常驻铁律、心/神经电/身体状态、回忆前先核对原文，以及表情/语音两个标记的说明。
 
 ## 数据在哪
 
@@ -38,7 +38,7 @@ DSH 的 profile 里现在只启用一个第三方 bundle：`dsh-xiaolan-brain`�
 | row id | 模块 | 能力 |
 |---|---|---|
 | dsh-xiaolan-brain | 本包 | 记忆星图 v2 + 侧栏可视化 + xiaolan_brain 工具 |
-| dsh-memory-evolve | 记忆工具 / 待办 / 技能 / 外部 CLI | memory、dtodo、skill_manage 等 |
+| ~~dsh-memory-evolve~~ | 已于 2026-12-22 退场 | 原先的 memory 工具、每轮整份 KEY 注入和 skill_manage 不再加载；记忆由本插件接管（读写同一批文件，`xiaolan_brain` 的 remember 覆盖 daily/project/key 等轨） |
 | dsh-identity | 大肥鱼 · 身份系统 | 自我模型、心情、QQ 通道（目前已关）、身份面板 |
 | @ssamurias/dsh-fish | 会自己长大的鱼 | 养鱼日记、成长 |
 | dsh-pet | 桌宠 | 吃白饭的大肥鱼桌宠 |
@@ -50,11 +50,11 @@ DSH 的 profile 里现在只启用一个第三方 bundle：`dsh-xiaolan-brain`�
 | dsh-client-ui-aqua | Aqua 主题 | 玻璃拟态皮肤 |
 | dshmarket | 插件市场 | 逛插件 |
 
-原各包仍作为依赖留在 profile 的 node_modules 中（没有卸载它们的文件），只是不再各自作为 enabled bundle 重复插入行；要拆回去，停用本 bundle、重新启用对应原 bundle 即可。本插件把自己的记忆层放在这些能力之上：它读取它们的真实数据（每日/项目/关键记忆、自管文件、鱼鱼窝/状态等），用统一的面板和工具把它们串起来。
+原各包仍作为依赖留在 profile 的 node_modules 中（没有卸载它们的文件），只是不再各自作为 enabled bundle 重复插入行；要拆回去，停用本 bundle、重新启用对应原 bundle 即可。本插件现在就是唯一的记忆系统：它读写每日/项目/关键记忆与自管文件，用统一的面板和工具把它们串起来。`dsh-identity` 只保留人格、语音/表情标记与通道等运行时能力，它自己的记忆注入和标记说明已在设置里关掉（`memory.enabled=false`、`ui.markers=false`），以免出现第二套记忆。
 
 ## 边界
 
 - 不删除任何记忆；变淡只是显示与排序，原文仍可检索。
 - 归拢概念是相似性聚合的线索，不是事实认定；引用前要回到成员原文核对。
 - 情绪词是轻量启发式，只作颜色标记，不代表真实情绪诊断。
-- 不接管 `dsh-memory-evolve` / `dsh-identity` 等已装插件的原有功能；本插件是它们之上的「大脑皮层」，可独立开关。
+- 记忆只走本插件一套；`dsh-memory-evolve` 已从 bundle 退场，`dsh-identity` 仅作人格与语音/表情通道保留。常驻规则放 `~/.dsh-fish/memory/rules.md`（只放最要紧的，长了会挤 token）；私人记忆、状态与规则文件永远留在本机，不进 git 仓库。
