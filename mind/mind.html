@@ -245,11 +245,14 @@
     if (shownEv.length){
       h += shownEv.map(e => {
         const dv = (Number(e.v_after || 0) - Number(e.v_before == null ? e.v_after : e.v_before));
-        const delta = e.kind === 'reward' && e.rpe != null ? ('预期 ' + (e.rpe >= 0 ? '+' : '') + num(e.rpe)) : ((dv >= 0 ? '+' : '') + num(dv));
-        const cls = (e.rpe != null ? e.rpe : dv) >= 0 ? ' up' : ' dn';
+        // 预期差事件（reward / settle 的猜心）没有 v_before，要显示 rpe；其它事件显示效价差
+        const showRpe = e.rpe != null && e.v_before == null;
+        const delta = showRpe ? ('预期差 ' + (e.rpe >= 0 ? '+' : '') + num(e.rpe)) : ((dv >= 0 ? '+' : '') + num(dv));
+        const cls = (showRpe ? e.rpe : dv) >= 0 ? ' up' : ' dn';
         return '<div class="ev"><span class="t">' + esc(String(e.at || '').slice(11, 16)) + '</span><span class="chip ' + (e.kind === 'reward' || e.kind === 'done' ? 'task' : 'emotion') + '">' + esc(kindLabel[e.kind] || e.kind || '?') + '</span><span class="tx">' + esc(e.text || '') + '</span><span class="delta' + cls + '">' + delta + '</span></div>';
       }).join('');
     } else h += '<div class="empty">还没有心跳记录。用 appraise / see 写一笔，曲线就长出来了。</div>';
+    h += '<div class="section-sub" style="margin:8px 0 0">+0.00 不一定是没感觉：愉悦封顶 ±0.98 后，被夸/亲密/关心只再涨激动；「平静」本来就不改效价；「猜对」是预期差事件，显示的是 rpe。</div>';
     h += '</div>';
 
     // associations
