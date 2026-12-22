@@ -14,8 +14,10 @@ import { spawnSync } from 'node:child_process'
 export const name = 'dsh-xiaolan-brain'
 
 const HOME = homedir()
-const BRAIN = join(HOME, '.dsh-fish', 'memory', 'brain')
-const SELF = join(HOME, '.dsh-fish', 'memory')
+// XIAOLAN_HOME 只给本地隔离测试用：指到临时目录即可在不动真身的情况下验证简报
+const ROOT = process.env.XIAOLAN_HOME || join(HOME, '.dsh-fish', 'memory')
+const BRAIN = join(ROOT, 'brain')
+const SELF = ROOT
 const MIND = join(SELF, 'mind')
 const DSH_MEM = join(HOME, '.dsh', 'memories')
 const PROJECT = process.env.XIAOLAN_PROJECT || 'outing-pocket'
@@ -154,27 +156,85 @@ function rulesBrief() {
   } catch { return '' }
 }
 
-function wakeBrief() {
-  try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runBody(['tick', '--quiet'], 12000) } catch { /* 身体补算时间失败就跳过 */ }
-  try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runMind(['body', '--quiet'], 10000) } catch { /* 身体→心同步失败就跳过 */ }
+const QUIET_V_DELTA = 0.35   // 愉悦离基线多远算「有起伏」
+const QUIET_A_DELTA = 0.30   // 激动离基线多远算「有起伏」
+
+function quietState() {
+  // 平稳判定：情绪离基线不远，身体没有明显的饿/困/渴/紧/想贴贴。
+  // 返回 { quiet, flags, line }；line 只有状态的一行字，quiet=false 时为空。
+  let m = null, b = null
+  try { m = JSON.parse(readFileSync(join(MIND, 'state.json'), 'utf8')) } catch { /* 心还没起来 */ }
+  try { b = JSON.parse(readFileSync(join(MIND, 'body', 'body_state.json'), 'utf8')) } catch { /* 身体还没起来 */ }
+  if (!m && !b) return { quiet: false, flags: ['no-state'], line: '' }
+  const a = (m && m.affect) || {}
+  const base = a.baseline || {}
+  const v = Number(a.v ?? 0.45), ar = Number(a.a ?? 0.34)
+  const dv = Math.abs(v - Number(base.v ?? 0.45))
+  const da = Math.abs(ar - Number(base.a ?? 0.34))
+  const sleepy = Number((b && b._sleepy) || 0)
+  const stomach = b && b.stomach != null ? Number(b.stomach) : 0.5
+  const hunger = Math.max(0, Math.min(1, 0.15 + 0.8 * (1 - stomach)))
+  const thirst = Math.max(0, 1 - Number(b && b.water != null ? b.water : 0.78))
+  const tension = Number((b && b.tension) || 0)
+  const oxy = Number((b && b.hormones && b.hormones['催产素']) || 0)
+  const flags = []
+  if (m && dv >= QUIET_V_DELTA) flags.push('情绪起伏')
+  if (m && da >= QUIET_A_DELTA) flags.push('激动')
+  if (b && sleepy >= 0.68) flags.push('困')
+  if (b && hunger >= 0.66) flags.push('饿')
+  if (b && thirst >= 0.52) flags.push('渴')
+  if (b && tension >= 0.55) flags.push('紧张')
+  if (b && oxy >= 0.60) flags.push('想贴贴')
+  const quiet = flags.length === 0
+  let line = ''
+  if (quiet) {
+    const bits = []
+    if (m && m.affect) bits.push(`愉悦 ${v.toFixed(2)} · 激动 ${ar.toFixed(2)} · 精力 ${Math.round(Number(a.energy ?? 0.9) * 100)}%`)
+    if (b) bits.push(`心率 ${Math.round(Number((b.vitals || {})['心率']) || 72)} · 困 ${Math.round(sleepy * 100)}% · 饿 ${Math.round(hunger * 100)}% · 渴 ${Math.round(thirst * 100)}%`)
+    line = '【小澜】此刻平稳' + (bits.length ? '：' + bits.join('｜') : '') + '。'
+  }
+  return { quiet, flags, line }
+}
+
+function wakeBrief(opts = {}) {
+  // opts.tick=false 只给隔离测试用：不推进真身，只拼文字
+  if (opts.tick !== false) {
+    try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runBody(['tick', '--quiet'], 12000) } catch { /* 身体补算时间失败就跳过 */ }
+    try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runMind(['body', '--quiet'], 10000) } catch { /* 身体→心同步失败就跳过 */ }
+  }
   const g = readGraph()
-  if (!g) return ''
-  const st = g.stats || {}
-  const schemas = [...(g.schemas || [])].sort((a, b) => String(b.last || '').localeCompare(String(a.last || ''))).slice(0, 6)
-  const promises = (g.nodes || []).filter((n) => n.kind === 'memory' && n.track === 'promise').slice(-5)
-  const lines = [
-    '【小澜的大脑 · 记忆星图】生成于 ' + (g.generated_at || '?'),
-    `星图：${st.memories || 0} 条记忆，被归拢成 ${st.schemas || 0} 个念头簇，平均强度 ${st.avg_strength ?? '?'}。`,
-    schemas.length ? '最近的念头簇（自动按相似归拢，不是原话，要核对原文）：' + schemas.map((s) => `${s.label}(${s.count})`).join('；') : '',
-    promises.length ? '还挂着的约定：' + promises.map((p) => short(p.text, 46)).join(' / ') : '',
-    rulesBrief(),
-    mindBrief(),
-    bodyBrief(),
-    '想不起旧事时用 xiaolan_brain 的 recall 查原文与出处；归拢概念只是线索，不能当成新事实。收尾用 remember 把当轮进展记到 daily/project，长期有效的事才写 key（只入星图，不再整份注入）。',
-    '[[sticker:auto]] 或 [[sticker:情绪词]] 发一张表情。',
-  ]
+  const q = quietState()
+  const lines = []
+  let promisesLine = ''
+  // 星图只是选装：读不到它时，心/身体简报照样要出来（之前这里直接 return '' 把三样一起吞了）
+  if (g) {
+    const st = g.stats || {}
+    const schemas = [...(g.schemas || [])].sort((a, b) => String(b.last || '').localeCompare(String(a.last || ''))).slice(0, 6)
+    const promises = (g.nodes || []).filter((n) => n.kind === 'memory' && n.track === 'promise').slice(-5)
+    if (promises.length) promisesLine = '还挂着的约定：' + promises.map((p) => short(p.text, 46)).join(' / ')
+    if (!q.quiet) {
+      lines.push('【小澜的大脑 · 记忆星图】生成于 ' + (g.generated_at || '?'))
+      lines.push(`星图：${st.memories || 0} 条记忆，被归拢成 ${st.schemas || 0} 个念头簇，平均强度 ${st.avg_strength ?? '?'}。`)
+      if (schemas.length) lines.push('最近的念头簇（自动按相似归拢，不是原话，要核对原文）：' + schemas.map((s) => `${s.label}(${s.count})`).join('；'))
+    }
+  }
+  if (!g) lines.push('（记忆星图还没挂载：这一轮没有星图，心/身体简报与记忆工具照常可用。）')
+  lines.push(rulesBrief())
+  if (promisesLine) lines.push(promisesLine)
+  if (q.quiet) {
+    // 平稳时压缩：铁律 + 约定 + 一行状态；星图细节/念头簇/神经电/展开的心与身体都省掉
+    lines.push(q.line)
+  } else {
+    lines.push(mindBrief())
+    lines.push(bodyBrief())
+    lines.push('想不起旧事时用 xiaolan_brain 的 recall 查原文与出处；归拢概念只是线索，不能当成新事实。收尾用 remember 把当轮进展记到 daily/project，长期有效的事才写 key（只入星图，不再整份注入）。')
+    lines.push('[[sticker:auto]] 或 [[sticker:情绪词]] 发一张表情。')
+  }
   return lines.filter(Boolean).join('\n')
 }
+
+// 供本地隔离测试直接调用
+export { wakeBrief, quietState }
 
 function listSchemas() {
   const g = readGraph()
