@@ -61,6 +61,7 @@
   - `mind/autosettle.py`（新增，公开）：插件 `session/event` 监听已提交的 `user/message` 后调用，**不调 LLM**。意图词组+权重表：食物/喝水→`body.py eat/drink`；摸摸/抱抱/亲亲/牵手/拍背/摸尾→`body.py touch`；夸奖/关心/想念/晚安→`mind.py appraise`（praise/care/intimacy/rest）；晚安另写 `last_goodnight.txt`。权重修正：开玩笑/如果/假设 ×0.15（基本不触发），问句式「要吃吗/要喝吗」×0.6，否定「不想吃/别喂/才不要抱」不触发；≥0.35 才执行动作。
   - 自动写回记忆：本轮情绪权重 ≥0.90（不含 promise/goodnight 标记）或命中约定词（答应/说好/约定/保证/不许/只认/永远/记住/别忘…）时，截取原句**不改写**，追加到 daily 轨（`[auto] 【自动记·主人原话】“…”（DSH session#seq；权重…）`），并跑 `build_brain.py` 重建星图；同一句 12 小时内去重。
   - 临时目录测试（`XIAOLAN_MIND_DIR` / `XIAOLAN_BODY_DIR` / `XIAOLAN_AUTO_DAILY` / `XIAOLAN_AUTO_NO_BRAIN=1`）：正反例全对——「我吃了，留了点饺子，你要吃吗」→ 吃 0.285（未自动记）；「给你买了草莓蛋糕」→ 吃 0.435、胃 0.384→0.818、自动记原话；「摸摸头，辛苦了小澜」→ 摸头（催产素 0.42→0.49）+ care 评估 + 自动记原话；「抱抱！」→ 拥抱，催产素→0.58；「晚安」→ rest 评估 + 写 goodnight 标记；「我吃过了，吃了饺子」「不想吃」「哼，才不要你抱」「开玩笑的，给你买了蛋糕」「如果给你买了奶茶…」都不触发；「你吃了吗」→ 只算 care；「今天天气不错」→ 无动作。`node --check`、`py_compile` 通过。
+- **2026-12-22 23:5x 离线小剧场**：`mind/offline_tales.py`（公开）。主人 ≥45 分钟没说话、且距上一条小剧场 ≥100 分钟时，由桌宠桥接的 60 秒心跳或下一次 wakeBrief（在更新 last_wake 之前）本地随机抽一条轻量事件：按 7 个时间段（凌晨/清晨/上午/午后/傍晚/夜晚/深夜）各备 2–4 条模板（发呆、打盹、自己垫了点吃的、等主人……）。每条写进 `offline_tales.jsonl`，带 `simulated: true` 与来源标注，**不进记忆星图**；同时写 `offline_pending.json`，下一次醒来简报会带一句「离线小剧场（补算，不是真实经历…）」然后清空，只提一次。「吃点东西」类会调用 `body.py eat` 少量（0.14）、「打盹」把睡眠压力 −0.03，其余不改身体。临时目录测试：idle 3.3h 生成一条（23:20，midnight 模板）；同一时刻再跑被 100min 间隔挡住；最近 5min 才说过话被 45min 门槛挡住；强制午后抽到 eat 模板时胃 0.359→0.499；`wakeBrief({tick:false})` 带出「嘴馋了，翻出一点零食垫了垫肚子。」并把 pending 清空。`py_compile`/`node --check` 通过。
 
 ## 二、没有验证什么 / 局限
 

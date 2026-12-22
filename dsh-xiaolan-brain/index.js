@@ -201,6 +201,13 @@ function wakeBrief(opts = {}) {
   if (opts.tick !== false) {
     try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runBody(['tick', '--quiet'], 12000) } catch { /* 身体补算时间失败就跳过 */ }
     try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runMind(['body', '--quiet'], 10000) } catch { /* 身体→心同步失败就跳过 */ }
+    // 离线小剧场：主人很久没来时，按旧 last_wake 判断要不要在本地补一条小事件（门槛 45min / 间隔 100min 由脚本判断）
+    try {
+      const talesPy = join(MIND, 'offline_tales.py')
+      if (existsSync(talesPy)) {
+        spawnSync(pickPython(), [talesPy, '--source', 'wake'], { cwd: MIND, encoding: 'utf8', timeout: 12000, env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' } })
+      }
+    } catch { /* 小剧场失败不影响简报 */ }
     // 给本地桌宠桥接用：标记「最近一次有对话/醒来的时刻」（纯本地文件，不进仓库数据）
     try {
       const d = new Date(), p2 = (x) => String(x).padStart(2, '0')
@@ -209,6 +216,18 @@ function wakeBrief(opts = {}) {
   }
   const g = readGraph()
   const q = quietState()
+  let taleLine = ''
+  try {
+    const pp = join(MIND, 'offline_pending.json')
+    if (existsSync(pp)) {
+      const raw = readFileSync(pp, 'utf8').trim()
+      if (raw) {
+        const t = JSON.parse(raw)
+        if (t && t.text) taleLine = '离线小剧场（补算，不是真实经历，可当作刚才的小事提起）：' + String(t.text).trim()
+      }
+      writeFileSync(pp, '') // 只给下一份简报看一次
+    }
+  } catch { /* 读不到就算了 */ }
   const lines = []
   let promisesLine = ''
   // 星图只是选装：读不到它时，心/身体简报照样要出来（之前这里直接 return '' 把三样一起吞了）
@@ -226,6 +245,7 @@ function wakeBrief(opts = {}) {
   if (!g) lines.push('（记忆星图还没挂载：这一轮没有星图，心/身体简报与记忆工具照常可用。）')
   lines.push(rulesBrief())
   if (promisesLine) lines.push(promisesLine)
+  if (taleLine) lines.push(taleLine)
   if (q.quiet) {
     // 平稳时压缩：铁律 + 约定 + 一行状态；星图细节/念头簇/神经电/展开的心与身体都省掉
     lines.push(q.line)
