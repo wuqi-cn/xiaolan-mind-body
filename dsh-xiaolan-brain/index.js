@@ -201,6 +201,11 @@ function wakeBrief(opts = {}) {
   if (opts.tick !== false) {
     try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runBody(['tick', '--quiet'], 12000) } catch { /* 身体补算时间失败就跳过 */ }
     try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runMind(['body', '--quiet'], 10000) } catch { /* 身体→心同步失败就跳过 */ }
+    // 给本地桌宠桥接用：标记「最近一次有对话/醒来的时刻」（纯本地文件，不进仓库数据）
+    try {
+      const d = new Date(), p2 = (x) => String(x).padStart(2, '0')
+      writeFileSync(join(SELF, 'last_wake.txt'), `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`)
+    } catch { /* 写不了就算了，不影响简报 */ }
   }
   const g = readGraph()
   const q = quietState()
