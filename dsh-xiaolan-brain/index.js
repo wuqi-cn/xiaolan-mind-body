@@ -553,6 +553,7 @@ export function apply(ctx, config = {}) {
           if (!r.ok) loggerRef.warn?.('[xiaolan-brain] autosettle: ' + String(r.out || '').slice(-300))
         } catch (err) { loggerRef.warn?.('[xiaolan-brain] autosettle listener: ' + (err?.message ?? err)) }
       })
+      try { writeFileSync(join(SELF, 'autosettle_hook.txt'), new Date().toISOString()) } catch { /* 自检标记写不了就算了 */ }
     } catch (err) { loggerRef.warn?.('[xiaolan-brain] autosettle hook: ' + (err?.message ?? err)) }
   }
 }
