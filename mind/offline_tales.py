@@ -151,8 +151,11 @@ def maybe_generate(now=None, force=False, source="heartbeat", rng=None):
     rng = rng or random
     st = read_json(STATE_F, {}) or {}
     last_tale = parse_ts(st.get("last_tale_at", ""))
-    busy = read_json(LAST_WAKE, None)
-    last_wake = parse_ts(busy) if isinstance(busy, str) else None
+    try:
+        busy = LAST_WAKE.read_text(encoding="utf-8-sig").strip()
+    except Exception:
+        busy = ""
+    last_wake = parse_ts(busy)
     body = read_json(BODY_STATE, {}) or {}
     if not force:
         if body.get("clock", {}).get("sleeping"):
