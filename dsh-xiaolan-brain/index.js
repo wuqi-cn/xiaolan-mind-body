@@ -11,9 +11,12 @@ import { readFileSync, writeFileSync, existsSync, appendFileSync, mkdirSync } fr
 import { homedir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { buildState, validateState } from './state.js'
 
 export const name = 'dsh-xiaolan-brain'
+
+const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
 
 const HOME = homedir()
 // XIAOLAN_HOME 只给本地隔离测试用：指到临时目录即可在不动真身的情况下验证简报
@@ -34,6 +37,10 @@ const API_GRAPH = '/api/xiaolan-brain/graph'
 const API_REBUILD = '/api/xiaolan-brain/rebuild'
 const API_HOST = '/api/xiaolan-brain/host'
 const API_STATE = '/api/xiaolan-state'
+const OBSERVE_PATH = '/xiaolan-observe'
+const OBSERVE_CSS = '/xiaolan-observe.css'
+const OBSERVE_DATA = '/xiaolan-observe-data.js'
+const OBSERVE_APP = '/xiaolan-observe-app.js'
 
 let loggerRef = console
 
@@ -45,6 +52,17 @@ function sendJson(res, status, body) {
   const data = JSON.stringify(body)
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(data) })
   res.end(data)
+}
+/** 观察窗的静态资源：只从插件目录读固定文件；仅回环、仅 GET/HEAD，不缓存状态。 */
+function servePluginFile(req, res, file, contentType) {
+  if (!isLoopback(req)) return sendJson(res, 403, { ok: false, error: 'loopback only' })
+  const method = req.method ?? 'GET'
+  if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { ok: false, error: 'GET only' })
+  try {
+    const buf = readFileSync(join(PLUGIN_DIR, file))
+    res.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-store', 'content-length': buf.length })
+    res.end(method === 'HEAD' ? undefined : buf)
+  } catch (err) { sendJson(res, 500, { ok: false, error: 'observe asset unavailable' }) }
 }
 async function readBody(req, limit = 512 * 1024) {
   const chunks = []; let size = 0
@@ -474,6 +492,23 @@ export function apply(ctx, config = {}) {
           } catch (err) { sendJson(res, 500, { ok: false, error: 'state unavailable' }) }
         },
       }), 'xiaolan-brain: state')
+      // 观察窗页面 + 静态资源（本地文件；不访问外网；只 GET/HEAD）
+      scope.effect(() => ws.register({
+        kind: 'exact', path: OBSERVE_PATH,
+        handler: (req, res) => servePluginFile(req, res, 'observe.html', 'text/html; charset=utf-8'),
+      }), 'xiaolan-brain: observe page')
+      scope.effect(() => ws.register({
+        kind: 'exact', path: OBSERVE_CSS,
+        handler: (req, res) => servePluginFile(req, res, 'observe.css', 'text/css; charset=utf-8'),
+      }), 'xiaolan-brain: observe css')
+      scope.effect(() => ws.register({
+        kind: 'exact', path: OBSERVE_DATA,
+        handler: (req, res) => servePluginFile(req, res, 'observe-data.js', 'text/javascript; charset=utf-8'),
+      }), 'xiaolan-brain: observe data')
+      scope.effect(() => ws.register({
+        kind: 'exact', path: OBSERVE_APP,
+        handler: (req, res) => servePluginFile(req, res, 'observe-app.js', 'text/javascript; charset=utf-8'),
+      }), 'xiaolan-brain: observe app')
       scope.effect(() => ws.register({
         kind: 'exact', path: API_HOST,
         handler: (req, res) => {

@@ -4,9 +4,10 @@
 
 - Host：`index.js`（webServer 路由 `/xiaolan-brain`、`/api/xiaolan-brain/*`、只读状态 `GET /api/xiaolan-state`；systemPrompt 简报；工具 recall/remember/rebuild/reflect/stats/schemas，remember 支持 daily/project/master/promise/self/key/correction）
   - 只读状态契约：`state.js`（`xiaolan.state.v1` 组装 + 严格白名单校验）；路由只读四个固定状态文件，不 tick、不写、不发消息、不调模型、不访问网络。文档在仓库 `docs/STATE_CONTRACT.md`。
+  - 只读观察窗：`GET /xiaolan-observe` + `observe.html/css/data.js/app.js`（界面借鉴 Fisharium，MIT，© 2026 GC7；详见仓库 `THIRD_PARTY_NOTICES.md`）。页面只 GET `/api/xiaolan-state`，空槽 `?`、层 `未接入`，历史只画真实序列。
   - 醒来简报：星图缺席时仍出心/神经电/身体简报；一切平稳时压成 铁律+约定+一行状态；支持 `mind/local_brief.txt` 一次性单行扩展钩子。
   - 本地小动作（可选）：`session/event` 监听已提交的用户消息 → 调 `mind/autosettle.py`（吃/喝/触摸/夸/晚安，不调 LLM）；每条主人消息先 `mind.py touch --quiet` 刷新 `last_interaction`（醒来简报也调一次）；唤醒时写 `last_wake.txt` 供本地桥接判断「多久没说话」。晚安只在当地 21:00–04:00 真的睡下，自动巩固由 `autosettle` 按 ≥8h + 锁触发。
-- Client：`client.js`（sidebar.panellist + main 面板，iframe 同源星图，顶栏「重新归拢」）
+- Client：`client.js`（sidebar.panellist + main 面板，iframe 同源；`order 38/39/41/42` 是原四个面板，`order 43` 是新增的「小澜 · 观察窗」；观察窗只读，不提供「重新归拢」之类的写按钮）
 - 依赖：Python（DSH 运行时自带），大脑脚本在 `~/.dsh-fish/memory/brain/`。
 
 ## 全家桶

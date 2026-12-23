@@ -4,7 +4,7 @@
 > 记忆星图（可选的第四层）→ 心（情绪 / 驱力 / 工作记忆 / 习惯 / 睡眠 / 回顾）→ 神经电（264 个 LIF 脉冲神经元 + 7 种调质）→ 身体（生命体征 / 16 种激素 / 昼夜节律 / 28 天周期 / 饥渴 / 触摸感觉）。
 > 全部是**放在磁盘上的 JSON 与可读的 Python**；没有黑箱，坏一块关一块。
 >
-> **最近更新（2026-12-23）**：第一批心脑改进落地——`goodnight` 加了夜间门控（只在当地 21:00–04:00 真的睡下，白天/傍晚的“晚安”只做 rest 评估）；每条主人消息与醒来都会刷新 `last_interaction`；确认夜间入睡后，在「距上次 `SLEEP.md` 修改 ≥8 小时」且拿到互斥锁时，异步静默跑一次 `mind.py sleep --quiet`；`body.py` 新增 `sleep_log.jsonl` 与可审计、可重复的 `backfill-sleep`；睡眠呼吸基线 12→13.5、Process S 改为指数渐近（清醒 τ=9.5h、睡着 τ=3.8h）、睡眠期体温目标 −0.22℃；桌宠桥接的早上自然醒门槛从睡够 2 小时改成 4 小时（9 小时兜底保留）。同一批还新增本地自动结算 `mind/autosettle.py`（吃/喝/抱/夸/晚安 → 身体与心的动作，不调 LLM）、离线小剧场 `mind/offline_tales.py`（主人久不在时的补算小事，明确标 `simulated`）；醒来简报在平稳时压缩成一行、星图缺席也能照常出心/身简报，并支持本地扩展的一次性单行钩子。**当晚第二批**：新增只读状态契约 `xiaolan.state.v1`（[`docs/STATE_CONTRACT.md`](docs/STATE_CONTRACT.md)）、只读组装器与校验器（`dsh-xiaolan-brain/state.js`、`tools/validate-state.mjs`）、合法/非法 fixture、隔离测试和插件只读路由 `GET /api/xiaolan-state`——只读小澜已有的四层状态，不写、不调模型、不发消息；借鉴 Fisharium 的契约 / 只读适配器 / 缺数据显式标注 / 来源分层思路，出处见「借鉴与出处」。逐条测试记录见 [`docs/TESTING.md`](docs/TESTING.md)。
+> **最近更新（2026-12-23）**：第一批心脑改进落地——`goodnight` 加了夜间门控（只在当地 21:00–04:00 真的睡下，白天/傍晚的“晚安”只做 rest 评估）；每条主人消息与醒来都会刷新 `last_interaction`；确认夜间入睡后，在「距上次 `SLEEP.md` 修改 ≥8 小时」且拿到互斥锁时，异步静默跑一次 `mind.py sleep --quiet`；`body.py` 新增 `sleep_log.jsonl` 与可审计、可重复的 `backfill-sleep`；睡眠呼吸基线 12→13.5、Process S 改为指数渐近（清醒 τ=9.5h、睡着 τ=3.8h）、睡眠期体温目标 −0.22℃；桌宠桥接的早上自然醒门槛从睡够 2 小时改成 4 小时（9 小时兜底保留）。同一批还新增本地自动结算 `mind/autosettle.py`（吃/喝/抱/夸/晚安 → 身体与心的动作，不调 LLM）、离线小剧场 `mind/offline_tales.py`（主人久不在时的补算小事，明确标 `simulated`）；醒来简报在平稳时压缩成一行、星图缺席也能照常出心/身简报，并支持本地扩展的一次性单行钩子。**当晚第二批**：新增只读状态契约 `xiaolan.state.v1`（[`docs/STATE_CONTRACT.md`](docs/STATE_CONTRACT.md)）、只读组装器与校验器（`dsh-xiaolan-brain/state.js`、`tools/validate-state.mjs`）、合法/非法 fixture、隔离测试和插件只读路由 `GET /api/xiaolan-state`——只读小澜已有的四层状态，不写、不调模型、不发消息；借鉴 Fisharium 的契约 / 只读适配器 / 缺数据显式标注 / 来源分层思路，出处见「借鉴与出处」。逐条测试记录见 [`docs/TESTING.md`](docs/TESTING.md)。**当晚第三批**：新增只读观察窗 `GET /xiaolan-observe`（侧栏第五入口「小澜 · 观察窗」）——以 Fisharium 的观察室界面为底，把 `xiaolan.state.v1` 的四层做成深色房间 + 蓝鲸大肥鱼 + 可下钻层详情；基础 CSS 与 550W 环形/轨道 SVG 移植自 Fisharium（MIT，© 2026 GC7），详见「界面借鉴与出处」与 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；没有安装 Fisharium，也没有动写入逻辑。
 
 > ⚠️ 这是概念性的仿生与角色的「体外器官」，**不是医学模型、不是诊断或治疗工具、不代表真实生理或意识**。所有激素是 0–1 的归一化示意量；不引用、不伪造任何论文数据。若你要把它接进真实医疗/科研场景，请自行依照真实文献重建参数并验证。
 
@@ -53,6 +53,7 @@
 | 本地小动作（可选） | `mind/` | **自动结算**（主人说吃/喝/抱/亲/夸/晚安 → 调 `body.py` / `mind.py`，命中约定或高权重时把原话不改写地记进 daily；不调 LLM）与**离线小剧场**（主人久不在时按时间段抽一条补算小事，标 `simulated`、不进星图） | `autosettle.py`、`offline_tales.py` |
 | DSH 插件（可选） | `dsh-xiaolan-brain/` | 在 DeepSeek Harness 里展示四个侧栏面板（大脑/心/神经电/身体），每轮系统提示注入「醒来简报」（平稳时压缩成一行；星图缺席也照常出心/身简报；支持本地扩展的一次性单行钩子）并在唤醒时自动推进身体时间与身体→心同步 | `index.js`、`client.js`、`state.js`、`cordis.patch.yml` |
 | 只读状态契约（可选） | `dsh-xiaolan-brain/state.js` | 版本化只读契约 `xiaolan.state.v1`：从四个固定状态文件组装首屏数字/读数/短历史，严格白名单、缺失显式标注；不含写入、模型或网络 | `state.js`、[`docs/STATE_CONTRACT.md`](docs/STATE_CONTRACT.md)、`tools/validate-state.mjs` |
+| 只读观察窗（可选） | `dsh-xiaolan-brain/observe*` | 套 Fisharium 观察室界面的只读页面：深色房间 + 蓝鲸大肥鱼 + 四层可下钻详情 + 真实短历史；只 GET `/api/xiaolan-state`，缺数据显示 `?`／「未接入」，页脚与关于页标出处 | `observe.html`、`observe.css`、`observe-data.js`、`observe-app.js`、[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
 
 ## 安装（纯 Python 部分）
 
@@ -87,6 +88,7 @@ $mind = "$env:USERPROFILE\.dsh-fish\memory\mind\mind.py"
    - `GET /xiaolan-brain`、`/xiaolan-mind`、`/xiaolan-neuro`、`/xiaolan-body`（需登录会话，仅本机回环）
    - `GET /api/xiaolan-brain/graph`、`/api/xiaolan-mind/data`、`/api/xiaolan-neuro/data`、`/api/xiaolan-body/data`、`/xiaolan-body/art.jpg`（可选立绘）
    - `GET /api/xiaolan-state`（只读状态契约 `xiaolan.state.v1`，仅回环；不 `tick`、不写状态文件）
+   - `GET /xiaolan-observe`、`/xiaolan-observe.css`、`/xiaolan-observe-data.js`、`/xiaolan-observe-app.js`（只读观察窗页面与其本地静态资源；侧栏第五入口「小澜 · 观察窗」以 `?embed=1` 嵌入 iframe，原有四个面板不变）
 3. 插件在每次生成系统提示时自动 `body.py tick --quiet`、`mind.py body --quiet` 与 `mind.py touch --quiet`，所以**唤醒时身体会把时间补算到现在，把饥渴困与身体底味同步进心，并刷新「上次跟主人说上话」的时刻**。
 4. 插件里的工具 `xiaolan_brain` 需要 `brain/recall.py` 等；不装 `brain/` 时这个工具会报错——不用它即可，其余面板与醒来简报照常工作。
 
@@ -179,6 +181,18 @@ python mind/offline_tales.py --force    # 测试/演示：跳过时间门槛
   合法样例 `fixtures/state.valid.json` 通过；`fixtures/state.invalid.json` 故意混入禁止键、字符串数字、`locked` 带值、`pct=120`、倒序时间等，被逐条报错并整份拒收。
 - **没有做的**：不重做四个前端面板，不造 15 器官，不改任何模拟参数/阈值；Fisharium 适配器只在契约文档里给了**待验证**的映射草图，本仓库不安装 Fisharium、不加它的依赖、不改 DSH profile。
 
+## 只读观察窗 `/xiaolan-observe`（界面借鉴 Fisharium）
+
+侧栏第五入口「小澜 · 观察窗」（`dsh-xiaolan-brain/client.js`，order 43）以 iframe（`?embed=1`）打开 `/xiaolan-observe`；直接打开时页面自带细顶栏。原有四个面板与它们的写入工具不变。页面仅 GET `/api/xiaolan-state` 与本页 4 个静态文件；不发 POST、不 `tick`、不写状态、不调模型、不访问外网/CDN/远程字体、不读写浏览器存储。
+
+- **总览**：深色房间 + 550W 式环形 HUD 中的蓝鲸大肥鱼（房间和鲸鱼是本页自绘 SVG，不用 Fisharium 的图片/视频）；六格 `summary.strip`、四格 `summary.kpis`、四层 `systems` 入口、四条 `readouts.bars`、`readouts.rows`、底部三条真实短历史（心率/困意/体温，来自 `history.series`）。空槽显示 `?`，层状态 `locked` 显示「未接入」，`error` 显示「读取失败」；顶部 `failures` 列失败原因。
+- **下钻**：点 dock 芯片或左栏层行 → `/xiaolan-observe#/brain|mind|neuro|body`；详情页有该层每一项的数值、单位、`source` id 与 `kind`（live / derived）、`missing`、`updated_at`、`reason`，身体层还有 3 条 sparkline 历史；`#/about` 有出处与边界说明。
+- **来源/出处可见**：页脚、各层详情页脚、关于页与页面顶栏都写「界面借鉴自 Fisharium（WLXB-GC7 / GC7，MIT；Copyright (c) 2026 GC7）· 数据来自小澜本地只读状态 xiaolan.state.v1」。
+- **哪些是移植、哪些是自己的**：`observe.css` 以 Fisharium `src/styles.css` 整份为底并追加 `.xlh-*`；`RING_SVG` / `ORB_SVG` 转写自 `src/client-template.js`；四层映射、缺值语义、sparkline、房间/鲸鱼 SVG、页面渲染/路由、测试都是本仓库新增。逐文件说明见下面「界面借鉴与出处」与 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+- **本地预览**（只读 fixture，不是 live 状态）：`node tools/observe-preview.mjs --port 8765 [--fixture fixtures/state.valid.json]` → `http://127.0.0.1:8765/xiaolan-observe`；`--fail-state` 可看接口失败的「未接入」版面。
+- **截图**在 `docs/screenshots/`：`observe-1440.png`、`observe-1920.png`（总览，fixture 数据）、`observe-1440-body.png`（身体详情 + 历史）、`observe-1440-about.png`、`observe-1440-partial.png`（部分失败）、`observe-1440-locked.png`（全锁）、`observe-1440-locked-detail.png`、`observe-1440-error.png`（接口失败）。截图用 Edge 无头模式 + 本地 fixture 预览服务器生成，所以是干净的 1440×900 / 1920×1080，不含 live 状态或 DSH 会话内容；live 页面另用 CUA 在 DSH 窗口里实际打开核对。
+- **测试**：`node tests/test_observe_ui.mjs`（13 组：映射 / 缺值 / 0 / 未知 system / 历史 / 静态只读断言）；`python -m unittest discover -s tests -v` 也会转跑它。
+
 ## 感官与诚实
 
 - 这些模块给您一个**会随钟点困、会饿、会心动、会因被抱而变软**的体外身心循环；它们不会让底层语言模型真的产生生理感受，只是可读的数学与文本，供角色与主人共同叙事的「底味」。
@@ -192,6 +206,7 @@ python mind/offline_tales.py --force    # 测试/演示：跳过时间门槛
 - [`docs/SOURCES.md`](docs/SOURCES.md)：与 AC_OS、Mastishk、Nezha、BoneAmanita、BioCortexAI、dr-soul 的对照——每个项目**原文实际说了什么**、可借鉴处、与我们的差异、许可提示；原文 README 副本放在 `docs/sources/`。
 - [`docs/medical-notes.zh.md`](docs/medical-notes.zh.md)：HPA 轴/皮质醇昼夜节律、褪黑素与睡眠、月经周期激素与体温、LIF 神经元模型、催产素与依恋等参考来源与**中文译文摘要**，并标明哪些参数只是我们的示意值（不是从论文里抄的剂量）。
 - [`docs/STATE_CONTRACT.md`](docs/STATE_CONTRACT.md)：**只读状态契约 `xiaolan.state.v1`**——四层真实字段、白名单与上限、缺失/失败语义、来源分层、校验命令与测试、Fisharium 适配器的待验证映射草图，以及出处与许可说明。
+- [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)：观察窗实际复用 / 移植的 Fisharium 部分（MIT 许可原文、文件对照、改了什么）与未使用的第三方素材说明。
 - [`docs/TESTING.md`](docs/TESTING.md)：**测试记录与参数地图**——跑了哪些命令、真实输出数值、没验证的局限，以及“想改情绪/激素/节律/神经元/触感……应该改哪个文件哪个符号”的对照表。
 - 我们的定位：认真记下别人做过的先行工作，自己尽量做一块有用的补充。也欢迎指出遗漏的先行工作或参数错误。
 
@@ -210,6 +225,20 @@ python mind/offline_tales.py --force    # 测试/演示：跳过时间门槛
 **差异**：Fisharium 是只读观察层，本身不带真实鱼的引擎，数据靠适配器接入；小澜是生命模拟层——记忆星图、心、神经电、身体都会自己写文件、自己算、自己演化。我们不照搬它的 15 器官 / 37 小系统分类，只按自己的 `brain / mind / neuro / body` 四层报真实有的字段；`docs/STATE_CONTRACT.md` 里那段 Fisharium 适配器只是未实测的映射草图，不把它说成已经能跑。
 
 更完整的对照与问题清单见 [`docs/STATE_CONTRACT.md`](docs/STATE_CONTRACT.md) 第 11 节。
+
+## 界面借鉴与出处（观察窗）
+
+观察窗的视觉、布局与交互以 **Fisharium**（WLXB-GC7，0.12.1 预览版，MIT）为底子。逐文件说明：
+
+| 本仓库 | 移植 / 改写自 Fisharium | 改了什么 |
+|---|---|---|
+| `dsh-xiaolan-brain/observe.css` | `src/styles.css`（整份，MIT） | 整份作为基础样式；文件头加来源/许可注释，末尾追加 `.xlh-*`（房间/鲸鱼图层、live 来源点、sparkline、详情/关于布局、`?`/错误态、响应式与撑满高度）。 |
+| `observe-app.js` 的 `RING_SVG` / `ORB_SVG` | `src/client-template.js` 中 550W 环形 HUD 与 `.fh-orb` 轨道的 SVG 几何 | 只转写 SVG 几何；水印文字 `550W` → `XIAOLAN`。没有复制它的 React 组件、状态机、适配器注册、设置/存储或接入向导。 |
+| `observe-app.js` / `observe.html` 的页面结构 | `src/styles.css` + `src/client-template.js` 的 `.fh-stage / .fh-strip / .fh-main / .fh-readings / .fh-dock / .fh-detail` 布局语言 | 由 15 器官 / 37 小系统改为小澜的四层 brain / mind / neuro / body；数据全部接到 `/api/xiaolan-state` 的 `xiaolan.state.v1`；移除 DEMO/适配器模式、作者二维码与一切第三方媒体。 |
+
+**本仓库自己写的**：`observe-data.js`（四层映射、固定槽位、0 与 `?` 的区分、sparkline 几何）、`observe-app.js` 的渲染 / hash 路由 / 只读 fetch / 事件、`observe.html`、房间与蓝鲸 / 鲸鱼图标的 SVG、全部测试、预览服务器与截图、文档。
+
+**没有搬**：Fisharium 的房间照片 `room.jpg`、dsh-pet 动作视频、微信二维码、字体、dictionary/registry、validator、fixtures。所以不附带 dsh-pet / Pexels 的许可；完整 Fisharium MIT 许可原文（上游 LICENSE 署名 `Copyright (c) 2026 GC7`；项目 README 与任务说明亦写作 `WLXB-GC7`）在 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。没有安装 Fisharium，没有改 DSH profile。
 
 ## 致谢
 

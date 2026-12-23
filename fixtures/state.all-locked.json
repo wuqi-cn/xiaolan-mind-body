@@ -1,0 +1,70 @@
+{
+  "schema": "xiaolan.state.v1",
+  "capability": "xiaolan.state.v1",
+  "generated_at": "2026-12-23T12:00:00.000Z",
+  "source": {
+    "id": "xiaolan.local",
+    "label": "小澜 · 本地只读状态",
+    "kind": "live"
+  },
+  "summary": {
+    "strip": [],
+    "kpis": []
+  },
+  "systems": [
+    {
+      "id": "brain",
+      "label": "大脑",
+      "status": "locked",
+      "reason": "missing",
+      "source": "brain.graph",
+      "items": []
+    },
+    {
+      "id": "mind",
+      "label": "心",
+      "status": "locked",
+      "reason": "missing",
+      "source": "mind.state",
+      "items": []
+    },
+    {
+      "id": "neuro",
+      "label": "神经电",
+      "status": "locked",
+      "reason": "missing",
+      "source": "neuro.state",
+      "items": []
+    },
+    {
+      "id": "body",
+      "label": "身体",
+      "status": "locked",
+      "reason": "missing",
+      "source": "body.state",
+      "items": []
+    }
+  ],
+  "readouts": {
+    "bars": [],
+    "rows": []
+  },
+  "failures": [
+    {
+      "target": "brain.graph",
+      "reason": "missing"
+    },
+    {
+      "target": "mind.state",
+      "reason": "missing"
+    },
+    {
+      "target": "neuro.state",
+      "reason": "missing"
+    },
+    {
+      "target": "body.state",
+      "reason": "missing"
+    }
+  ]
+}

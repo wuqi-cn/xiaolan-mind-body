@@ -165,6 +165,38 @@ window.__ModuleLoader__.load({
         h('iframe', { key: nonce, className: 'xlb-frame', src, title: BODY_TITLE, allow: 'clipboard-write' }))
     }
 
+    const OBSERVE_ID = 'xiaolan-observe-panel'
+    const OBSERVE_PATH = '/xiaolan-observe'
+    const OBSERVE_LABEL = '小澜 · 观察窗'
+    const OBSERVE_TITLE = '小澜 · 观察窗 · 四层只读状态'
+
+    function ObserveIcon(props) {
+      const size = Math.max(12, Number(props && props.size) || 18)
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': true, style: { display: 'block' },
+      },
+      h('path', { d: 'M2.6 12c2.1-4.1 5.4-6.2 9.4-6.2s7.3 2.1 9.4 6.2c-2.1 4.1-5.4 6.2-9.4 6.2s-7.3-2.1-9.4-6.2Z' }),
+      h('circle', { cx: 12, cy: 12, r: 2.7 }),
+      h('path', { d: 'M4.2 4.6 3 3.4M19.8 4.6 21 3.4' }))
+    }
+
+    function ObservePanel() {
+      const [nonce, setNonce] = React.useState(0)
+      const src = OBSERVE_PATH + '?embed=1' + (nonce ? '&v=' + nonce : '')
+      return h('div', { className: 'xlb-root xlo' },
+        h('style', null, CSS_MIND + `
+          .xlb-root.xlo .xlb-brand svg{color:#7ed5ff}
+        `),
+        h('div', { className: 'xlb-bar' },
+          h('span', { className: 'xlb-brand' }, h(ObserveIcon, { size: 18 }), h('span', null, OBSERVE_TITLE)),
+          h('span', { className: 'xlb-grow' }),
+          h('button', { type: 'button', className: 'xlb-btn', title: '重新加载只读观察窗', onClick: () => setNonce((n) => n + 1) }, '重新加载'),
+          h('button', { type: 'button', className: 'xlb-btn', title: '在新窗口打开', onClick: () => { try { window.open(OBSERVE_PATH, '_blank', 'noopener') } catch { /* ignore */ } } }, '新窗口')),
+        h('iframe', { key: nonce, className: 'xlb-frame', src, title: OBSERVE_TITLE, allow: 'clipboard-write' }))
+    }
+
     return {
       inject: ['slots'],
       apply(ctx) {
@@ -208,6 +240,16 @@ window.__ModuleLoader__.load({
             name: 'main', key: BODY_ID,
           }, BodyPanel))
         } catch (err) { console.warn('[dsh-xiaolan-brain] 身体主面板注册失败:', err && err.message) }
+        try {
+          ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+            name: 'sidebar.panellist', id: OBSERVE_ID, order: 43, label: () => OBSERVE_LABEL,
+          }, ObserveIcon))
+        } catch (err) { console.warn('[dsh-xiaolan-brain] 观察窗侧栏入口注册失败:', err && err.message) }
+        try {
+          ctx.slots.inject('main', () => ctx.slots.register({
+            name: 'main', key: OBSERVE_ID,
+          }, ObservePanel))
+        } catch (err) { console.warn('[dsh-xiaolan-brain] 观察窗主面板注册失败:', err && err.message) }
       },
     }
   },

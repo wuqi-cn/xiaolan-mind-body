@@ -13,6 +13,10 @@
   "files": [
     "index.js",
     "state.js",
+    "observe.html",
+    "observe.css",
+    "observe-data.js",
+    "observe-app.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",

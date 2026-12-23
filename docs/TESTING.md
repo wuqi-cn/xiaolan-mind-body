@@ -126,6 +126,7 @@
 | 侧栏入口名称/顺序 | `dsh-xiaolan-brain/client.js` 的 order 38/39/41/42 与各 ID | 可改标签与排序；移除某个面板就删除对应注册块 |
 | 身体立绘 | `body/body.html` 的 `#artImg` 与 `/xiaolan-body/art.jpg` | 仓库不带豆包原图；没有它时自动显示内置 SVG 器官图 |
 | 只读状态契约的字段 / 白名单 / 上限 | `dsh-xiaolan-brain/state.js` → `buildState` / `validateState`、`fixtures/` | 改字段先改 `docs/STATE_CONTRACT.md` 与校验器，再改组装器；新增可选字段也走同一流程，破坏性改动换 `xiaolan.state.v2` |
+| 观察窗的槽位 / 缺值 / 历史 / 来源显示 | `dsh-xiaolan-brain/observe-data.js`（`STRIP_SLOTS` / `KPI_SLOTS` / `BAR_SLOTS`）、`observe-app.js`、`observe.css` | 槽位固定，缺值显示 `?`、0 显示 `0`；历史只来自 `history.series`；基础样式来自 Fisharium（MIT），改样式前先看 `THIRD_PARTY_NOTICES.md` |
 
 ## 四、最小复现命令
 
@@ -173,3 +174,32 @@ $env:XIAOLAN_NEURO_DIR = "$env:TEMP\xl-neuro"
 - 没有改四个前端面板，没有做 `?` / 「未接入」的浏览器渲染验证；该语义只在 JSON 契约与校验器里落实。
 - `body_state.history[].at` 是无时区的本地时间，组装器按运行主机本地时区换算成 unix 秒；跨时区部署未测。
 - 在受限 Windows 沙箱中，Python `tempfile` 以 `0o700` 建的目录可能连自己都无法再建子目录（`WinError 5`）；这是环境权限问题，不是测试逻辑问题。放宽临时目录权限后同一条 `python -m unittest discover -s tests -v` 为 14 tests OK。
+
+## 六、2026-12-23 第三批：只读观察窗 `/xiaolan-observe`（Verification）
+
+环境：Windows 11，Node v24.19.0，Python 3.12（DSH runtime），Edge（无头截图），DeepSeek Harness 桌面窗口（CUA 实测）。本批没有写真实状态：观察窗只 GET `/api/xiaolan-state`；截图用的数据来自仓库 fixture（不是 live）。
+
+| 命令 / 操作 | 结果 |
+|---|---|
+| `node tests/test_state_contract.mjs` | **14/14 passed** |
+| `node tests/test_observe_ui.mjs` | **13/13 passed**（数据映射 8 组 + 静态断言 5 组） |
+| `node tools/validate-state.mjs fixtures/state.valid.json fixtures/state.partial.json fixtures/state.all-locked.json` | **3/3 documents passed**；非法的 `state.invalid.json` 仍按预期 FAIL（9 条错误） |
+| `python -m unittest discover -s tests -v` | **Ran 15 tests … OK**（第一批 12 + 状态契约 2 + 观察窗 1），退出码 0 |
+| `node --check`（`state.js` / `observe-data.js` / `observe-app.js` / `client.js` / 插件 `index.js` / `tools/observe-preview.mjs`） | 通过 |
+| Edge 无头 + `tools/observe-preview.mjs`（fixture） | 1440×900：`docs/screenshots/observe-1440.png`；1920×1080：`observe-1920.png`；1440：`observe-1440-body.png` / `observe-1440-about.png` / `observe-1440-partial.png` / `observe-1440-locked.png` / `observe-1440-locked-detail.png` / `observe-1440-error.png`；版式核对通过 |
+| 插件 live 源同步 + `plugin_manager` 禁用/启用重载 | 重载成功；live 的 `state.js` 对 live 状态根组装校验 `ok:true`；live `observe*` 文件齐全 |
+| CUA 实测（DSH 桌面窗口，已登录） | 左下出现第五个入口「小澜 · 观察窗」（order 43）；点击后 iframe 载入 live `/api/xiaolan-state`，总览显示真实四层（live）、六格 strip、4 KPI、4 bars、8 rows、底部 3 条真实历史；点「L1 大脑」进入详情（显示 items + `source` / `kind` / `updated_at`）；页面里的「刷新 / 关于 / 返回 / dock」可点。CUA 截图为 DSH 窗口（含宿主自己的桌宠浮层，会遮住页面一部分），未提交 |
+| `curl http://127.0.0.1:49690/xiaolan-observe`（终端无会话） | 401 Unauthorized（与 `/api/xiaolan-state`、旧 `/api/xiaolan-brain/host` 相同，是 DSH 认证层，不是页面 404/500）；已登录页面内的真实响应由 CUA 验证，终端无登录态的 200 未复现 |
+
+静态断言覆盖（`tests/test_observe_ui.mjs`）：
+- 页面只出现一处 `fetch(API_STATE)`，无 `method:` / `body:` / `POST`，不引用 `/api/xiaolan-body/data`、`/api/xiaolan-mind/data`、`/api/xiaolan-neuro/data`、`/api/xiaolan-brain/rebuild` 等写/网接口；无 `XMLHttpRequest` / `WebSocket` / `EventSource` / `sendBeacon`；无浏览器存储与 cookie。
+- HTML 的 `<link>/<script>` 全部指向 `/xiaolan-observe*`；无 `http(s)://` 资源、无 `url(http…)`、无 `@import`、无 `@font-face`、无 `<img>/<video>/<iframe>/<object>`；没有 `data:image/video` 内嵌块；没有 Fisharium 的 `room.jpg` / `pet-*.webm` / `wechat-qr` 文件名。
+- 出处：页面 / 样式 / 关于页都含 Fisharium、MIT、`Copyright (c) 2026 GC7`、WLXB-GC7、`xiaolan.state.v1`；`THIRD_PARTY_NOTICES.md` 含 MIT 全文与逐文件对照。
+- `client.js` 有第五入口（`order: 43`、`?embed=1`），原四个 panel 常量仍在；`ObservePanel` 内没有 `fetch` / `POST` / `rebuild`。
+- `package.json` 的 `files` 含 `observe.html/css/data.js/app.js`。
+
+没验证 / 局限：
+- CUA 实测窗口只有 1282×821 与 1426×893 两种尺寸；仓库里的 1440 / 1920 截图来自本地 fixture 预览（干净版式），不是对 live 状态的截图。live 与 fixture 共用同一页面代码，差别只在 `/api/xiaolan-state` 的响应（live 已通过 CUA 看到四层 `live` 和真实数字）。
+- 没有逐个点击四个 layer 的 live 详情（只实测了总览 + 大脑详情；其余层用 fixture 的 body 详情与全锁 mind 详情核对）。
+- 没在真实移动端/小屏 <900px 实测；窄容器下走两行布局（`@container fhroot (max-width: 980px)`），未做像素级检查。
+- 页面的「动效」按钮在 CUA 会话里显示「动效 · 关」（系统 reduced-motion 偏好），鲸鱼/环形旋转动效未在开启状态下截图核对；CSS 动画只在 `.fh-motion-on` 且 `prefers-reduced-motion: no-preference` 下运行。
