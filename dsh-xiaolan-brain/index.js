@@ -3,6 +3,7 @@
  * 把 ~/.dsh-fish/memory/brain 里的记忆星图接进 DSH：
  *   - 提供「小澜的大脑」可视化页面：GET /xiaolan-brain
  *   - 提供图数据：GET /api/xiaolan-brain/graph ；重建：POST /api/xiaolan-brain/rebuild
+ *   - 只读状态契约：GET /api/xiaolan-state（xiaolan.state.v1，只读四个固定状态文件）
  *   - 在每轮系统提示里注入一小段「醒来简报」（归拢概念 / 约定 / 最近）
  *   - 注册 xiaolan_brain 工具：recall / remember / rebuild / reflect / stats / schemas
  */
@@ -10,6 +11,7 @@ import { readFileSync, writeFileSync, existsSync, appendFileSync, mkdirSync } fr
 import { homedir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { buildState, validateState } from './state.js'
 
 export const name = 'dsh-xiaolan-brain'
 
@@ -31,6 +33,7 @@ const PANEL_PATH = '/xiaolan-brain'
 const API_GRAPH = '/api/xiaolan-brain/graph'
 const API_REBUILD = '/api/xiaolan-brain/rebuild'
 const API_HOST = '/api/xiaolan-brain/host'
+const API_STATE = '/api/xiaolan-state'
 
 let loggerRef = console
 
@@ -458,6 +461,19 @@ export function apply(ctx, config = {}) {
           sendJson(res, 200, g)
         },
       }), 'xiaolan-brain: graph')
+      // 只读状态契约（xiaolan.state.v1）：只读四个固定状态文件；不 tick、不写、不调模型、不发消息
+      scope.effect(() => ws.register({
+        kind: 'exact', path: API_STATE,
+        handler: (req, res) => {
+          if (!isLoopback(req)) return sendJson(res, 403, { ok: false, error: 'loopback only' })
+          if ((req.method ?? 'GET') !== 'GET') return sendJson(res, 405, { ok: false, error: 'GET only' })
+          try {
+            const v = validateState(buildState(ROOT))
+            if (!v.ok) return sendJson(res, 500, { ok: false, error: 'state failed contract validation', errors: v.errors.slice(0, 8) })
+            sendJson(res, 200, v.value)
+          } catch (err) { sendJson(res, 500, { ok: false, error: 'state unavailable' }) }
+        },
+      }), 'xiaolan-brain: state')
       scope.effect(() => ws.register({
         kind: 'exact', path: API_HOST,
         handler: (req, res) => {

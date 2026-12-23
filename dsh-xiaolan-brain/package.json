@@ -12,6 +12,7 @@
   },
   "files": [
     "index.js",
+    "state.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",

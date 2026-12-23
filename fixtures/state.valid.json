@@ -1,0 +1,147 @@
+{
+  "schema": "xiaolan.state.v1",
+  "capability": "xiaolan.state.v1",
+  "generated_at": "2026-12-23T20:00:00.000Z",
+  "source": {
+    "id": "xiaolan.local",
+    "label": "小澜 · 本地只读状态",
+    "kind": "live"
+  },
+  "summary": {
+    "strip": [
+      { "key": "valence", "label": "情绪效价", "value": 0.52, "unit": "0–1", "source": "mind.state.affect.v", "kind": "live" },
+      { "key": "arousal", "label": "激动", "value": 0.31, "unit": "0–1", "source": "mind.state.affect.a", "kind": "live" },
+      { "key": "energy_pct", "label": "精力", "value": 78.5, "unit": "%", "source": "mind.state.affect.energy", "kind": "derived" },
+      { "key": "sleepy", "label": "困意", "value": 41.2, "unit": "%", "source": "body.state._sleepy", "kind": "derived" },
+      { "key": "hunger", "label": "饿", "value": 35.4, "unit": "%", "source": "body.state.stomach", "kind": "derived" },
+      { "key": "thirst", "label": "渴", "value": 12.0, "unit": "%", "source": "body.state.water", "kind": "derived" }
+    ],
+    "kpis": [
+      { "key": "memories", "label": "记忆条数", "value": 1024, "unit": "条", "source": "brain.graph.stats.memories", "kind": "live" },
+      { "key": "avg_strength", "label": "平均强度", "value": 0.79, "unit": "0–1", "source": "brain.graph.stats.avg_strength", "kind": "live" },
+      { "key": "wm_count", "label": "工作记忆", "value": 3, "unit": "条", "source": "mind.state.working_memory", "kind": "derived" },
+      { "key": "neuro_trials", "label": "手动放电", "value": 3, "unit": "次", "source": "neuro.state.counts.trials", "kind": "live" }
+    ]
+  },
+  "systems": [
+    {
+      "id": "brain",
+      "label": "大脑",
+      "status": "live",
+      "source": "brain.graph",
+      "updated_at": "2026-12-23T19:55:00.000Z",
+      "items": [
+        { "key": "memories", "label": "记忆条数", "value": 1024, "unit": "条", "source": "brain.graph.stats.memories", "kind": "live" },
+        { "key": "schemas", "label": "念头簇", "value": 34, "unit": "个", "source": "brain.graph.stats.schemas", "kind": "live" },
+        { "key": "avg_strength", "label": "平均强度", "value": 0.79, "unit": "0–1", "source": "brain.graph.stats.avg_strength", "kind": "live" }
+      ],
+      "note": "记忆星图统计，不含原文"
+    },
+    {
+      "id": "mind",
+      "label": "心",
+      "status": "live",
+      "source": "mind.state",
+      "updated_at": "2026-12-23T19:58:00.000Z",
+      "items": [
+        { "key": "valence", "label": "情绪效价", "value": 0.52, "unit": "0–1", "source": "mind.state.affect.v", "kind": "live" },
+        { "key": "arousal", "label": "激动", "value": 0.31, "unit": "0–1", "source": "mind.state.affect.a", "kind": "live" },
+        { "key": "energy", "label": "精力", "value": 0.785, "unit": "0–1", "source": "mind.state.affect.energy", "kind": "live" },
+        { "key": "wm_count", "label": "工作记忆", "value": 3, "unit": "条", "source": "mind.state.working_memory", "kind": "derived" }
+      ],
+      "note": "情绪为概念仿生"
+    },
+    {
+      "id": "neuro",
+      "label": "神经电",
+      "status": "live",
+      "source": "neuro.state",
+      "updated_at": "2026-12-23T14:24:00.000Z",
+      "items": [
+        { "key": "neuro_trials", "label": "手动放电", "value": 3, "unit": "次", "source": "neuro.state.counts.trials", "kind": "live" },
+        { "key": "synapses", "label": "突触", "value": 6277, "unit": "条", "source": "neuro.state.weights_info.synapses", "kind": "live" },
+        { "key": "mean_weight", "label": "平均权重", "value": 0.043, "unit": "0–1", "source": "neuro.state.weights_info.mean", "kind": "live" },
+        { "key": "last_spikes", "label": "上次脉冲", "value": 1101, "unit": "个", "source": "neuro.state.last.spikes", "kind": "live" }
+      ],
+      "note": "手动离线实验台，非实时放电"
+    },
+    {
+      "id": "body",
+      "label": "身体",
+      "status": "live",
+      "source": "body.state",
+      "updated_at": "2026-12-23T19:59:00.000Z",
+      "items": [
+        { "key": "sleep_pressure", "label": "睡眠压力", "value": 0.5, "unit": "0–1", "source": "body.state.sleep_pressure", "kind": "live" },
+        { "key": "heart_rate", "label": "心率", "value": 70.6, "unit": "次/分", "source": "body.state.vitals.heart_rate", "kind": "live" },
+        { "key": "resp_rate", "label": "呼吸", "value": 15.1, "unit": "次/分", "source": "body.state.vitals.respiratory_rate", "kind": "live" },
+        { "key": "temperature", "label": "体温", "value": 36.81, "unit": "℃", "source": "body.state.vitals.temperature", "kind": "live" },
+        { "key": "oxygen", "label": "血氧", "value": 98.2, "unit": "%", "source": "body.state.vitals.oxygen_saturation", "kind": "live" },
+        { "key": "sleepy", "label": "困意", "value": 41.2, "unit": "%", "source": "body.state._sleepy", "kind": "derived" },
+        { "key": "hunger", "label": "饿", "value": 35.4, "unit": "%", "source": "body.state.stomach", "kind": "derived" },
+        { "key": "thirst", "label": "渴", "value": 12.0, "unit": "%", "source": "body.state.water", "kind": "derived" }
+      ],
+      "note": "概念仿生，非医学模型"
+    }
+  ],
+  "readouts": {
+    "bars": [
+      { "key": "energy", "label": "精力", "pct": 78.5, "source": "mind.state.affect.energy", "kind": "derived" },
+      { "key": "sleepy", "label": "困意", "pct": 41.2, "source": "body.state._sleepy", "kind": "derived" },
+      { "key": "hunger", "label": "饿", "pct": 35.4, "source": "body.state.stomach", "kind": "derived" },
+      { "key": "thirst", "label": "渴", "pct": 12.0, "source": "body.state.water", "kind": "derived" }
+    ],
+    "rows": [
+      { "key": "state", "label": "状态", "enum": "awake", "source": "body.state.clock.sleeping", "kind": "live" },
+      { "key": "mood", "label": "心情", "enum": "calm", "source": "mind.state.affect.label", "kind": "live" },
+      { "key": "heart_rate", "label": "心率", "value": 70.6, "unit": "次/分", "source": "body.state.vitals.heart_rate", "kind": "live" },
+      { "key": "resp_rate", "label": "呼吸", "value": 15.1, "unit": "次/分", "source": "body.state.vitals.respiratory_rate", "kind": "live" },
+      { "key": "temperature", "label": "体温", "value": 36.81, "unit": "℃", "source": "body.state.vitals.temperature", "kind": "live" },
+      { "key": "sleep_pressure", "label": "睡眠压力", "value": 0.5, "unit": "0–1", "source": "body.state.sleep_pressure", "kind": "live" },
+      { "key": "neuro_trials", "label": "手动放电", "value": 3, "unit": "次", "source": "neuro.state.counts.trials", "kind": "live" },
+      { "key": "avg_strength", "label": "平均强度", "value": 0.79, "unit": "0–1", "source": "brain.graph.stats.avg_strength", "kind": "live" }
+    ]
+  },
+  "history": {
+    "window_sec": 86400,
+    "series": [
+      {
+        "key": "heart_rate",
+        "label": "心率",
+        "unit": "次/分",
+        "source": "body.state.history.hr",
+        "kind": "live",
+        "points": [
+          [1798000000, 69.4],
+          [1798000900, 70.1],
+          [1798001800, 70.6]
+        ]
+      },
+      {
+        "key": "sleepy",
+        "label": "困意",
+        "unit": "%",
+        "source": "body.state.history.sleepy",
+        "kind": "derived",
+        "points": [
+          [1798000000, 33.0],
+          [1798000900, 37.5],
+          [1798001800, 41.2]
+        ]
+      },
+      {
+        "key": "temperature",
+        "label": "体温",
+        "unit": "℃",
+        "source": "body.state.history.temp",
+        "kind": "live",
+        "points": [
+          [1798000000, 36.74],
+          [1798000900, 36.78],
+          [1798001800, 36.81]
+        ]
+      }
+    ]
+  },
+  "failures": []
+}

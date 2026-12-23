@@ -125,6 +125,7 @@
 | 醒来自动 tick / 提示内容 | `dsh-xiaolan-brain/index.js` → `wakeBrief()`、`bodyBrief()`、`mindBrief()` | 想让醒来只读不推进，去掉 `runBody([...])` 那两行 |
 | 侧栏入口名称/顺序 | `dsh-xiaolan-brain/client.js` 的 order 38/39/41/42 与各 ID | 可改标签与排序；移除某个面板就删除对应注册块 |
 | 身体立绘 | `body/body.html` 的 `#artImg` 与 `/xiaolan-body/art.jpg` | 仓库不带豆包原图；没有它时自动显示内置 SVG 器官图 |
+| 只读状态契约的字段 / 白名单 / 上限 | `dsh-xiaolan-brain/state.js` → `buildState` / `validateState`、`fixtures/` | 改字段先改 `docs/STATE_CONTRACT.md` 与校验器，再改组装器；新增可选字段也走同一流程，破坏性改动换 `xiaolan.state.v2` |
 
 ## 四、最小复现命令
 
@@ -142,3 +143,33 @@ $env:XIAOLAN_NEURO_DIR = "$env:TEMP\xl-neuro"
 & $py "$rel\mind\mind.py" see "主人夸我"
 & $py "$rel\mind\mind.py" status
 ```
+
+## 五、2026-12-23 第二批：只读状态契约（Verification）
+
+环境：Windows 11，Node v24.19.0（插件运行时），Python 3.12（DSH runtime）。本批不写任何真身状态；组装器只读，测试全部在临时目录里用合成状态。
+
+| 命令 | 结果 |
+|---|---|
+| `node --check dsh-xiaolan-brain/state.js` / `index.js` / `tools/validate-state.mjs` | 通过 |
+| `node tools/validate-state.mjs fixtures/state.valid.json fixtures/state.invalid.json` | `1/2 document(s) passed xiaolan.state.v1`：合法样例 PASS；非法样例 FAIL 并列出 9 条原因，退出码 1（符合预期） |
+| `node tests/test_state_contract.mjs` | **14/14 passed** |
+| `python -m unittest discover -s tests -v` | **Ran 14 tests … OK**（第一批 12 条 + 状态契约 2 条转跑），退出码 0 |
+| `node tools/validate-state.mjs --build`（对真身状态根只读） | 校验通过：四层 `live`；strip 6 项、kpis 4 项、bars 4 项、rows 8 项、history 3 条 × 288 点、failures `[]`；无写入 |
+| 插件 live 源同步 + 重载后 | `node --check` 通过；live 的 `state.js` 对 live 状态根组装并校验 `ok:true`；`/api/xiaolan-state` 与旧 `/api/xiaolan-brain/host` 一样在未登录请求下返回 401（DSH 认证层），已登录页面内的实际响应未在本机终端验证 |
+
+发现并修掉的边界（均已写进测试）：
+
+- 顶层或任意子层出现 `raw_text / dialogue / content / prompt / message / path / url / html / color` → 整份拒收，`value = null`。
+- `locked / unavailable / error` 的层不能带 `items`、必须带 `reason`；其来源也不能再从 `summary / readouts / history` 或其它层的 `items` 回流数字。
+- 未知 `systems[].id` → 忽略 + `warning`，不报错；重复 id → 保留第一个 + `warning`。
+- 历史超过 288 点均匀降采样并保留首尾；窗口外/坏时间戳样本丢弃；窗口内没有样本时连 `history` 字段都不出现。
+- 损坏、缺字段、版本不匹配分别落到 `error/invalid`、`partial + missing`、`unavailable/unsupported`；不缓存旧值。
+- 合成状态里埋了 `SECRET-*` 哨兵（工作记忆、narrative、feeling、intimate、last trial 文本等），输出 JSON 里一个都不出现。
+- 组装器对空状态根输出四层 `locked + missing`、空 strip/kpis/bars/rows、无 history、4 条 failures，且不泄漏状态根的绝对路径。
+
+没有验证的 / 局限：
+
+- 没有在 Fisharium 0.12.1 里实测 `docs/STATE_CONTRACT.md` 第 10 节的适配器草图（空 `organs`、带点的 key、同源 `fetch` 是否被它的校验器/会话接受都待验证）；本仓库不安装 Fisharium、不改 DSH profile。
+- 没有改四个前端面板，没有做 `?` / 「未接入」的浏览器渲染验证；该语义只在 JSON 契约与校验器里落实。
+- `body_state.history[].at` 是无时区的本地时间，组装器按运行主机本地时区换算成 unix 秒；跨时区部署未测。
+- 在受限 Windows 沙箱中，Python `tempfile` 以 `0o700` 建的目录可能连自己都无法再建子目录（`WinError 5`）；这是环境权限问题，不是测试逻辑问题。放宽临时目录权限后同一条 `python -m unittest discover -s tests -v` 为 14 tests OK。

@@ -1,0 +1,47 @@
+{
+  "schema": "xiaolan.state.v1",
+  "capability": "xiaolan.state.v1",
+  "generated_at": "2026-12-23T20:00:00.000Z",
+  "source": { "id": "fixture.invalid", "label": "故意非法样例", "kind": "demo" },
+  "raw_text": "这里不应该出现原文",
+  "dialogue": "这里不应该出现对话",
+  "html": "<b>不允许</b>",
+  "summary": {
+    "strip": [
+      { "key": "valence", "label": "情绪效价", "value": "0.52", "unit": "0–1", "source": "mind.state.affect.v", "kind": "live" }
+    ],
+    "kpis": []
+  },
+  "systems": [
+    {
+      "id": "body",
+      "label": "身体",
+      "status": "locked",
+      "source": "body.state",
+      "items": [
+        { "key": "heart_rate", "label": "心率", "value": 70, "unit": "次/分", "source": "body.state.vitals.heart_rate", "kind": "live" }
+      ]
+    }
+  ],
+  "readouts": {
+    "bars": [
+      { "key": "sleepy", "label": "困意", "pct": 120, "source": "body.state._sleepy", "kind": "derived" }
+    ],
+    "rows": [
+      { "key": "state", "label": "状态", "enum": "awake", "value": 1, "unit": "0–1", "source": "body.state.clock.sleeping", "kind": "live" }
+    ]
+  },
+  "history": {
+    "window_sec": 86400,
+    "series": [
+      {
+        "key": "heart_rate",
+        "label": "心率",
+        "unit": "次/分",
+        "source": "body.state.history.hr",
+        "kind": "live",
+        "points": [[1798000900, 70.1], [1798000000, 69.4]]
+      }
+    ]
+  }
+}

@@ -4,7 +4,7 @@
 > 记忆星图（可选的第四层）→ 心（情绪 / 驱力 / 工作记忆 / 习惯 / 睡眠 / 回顾）→ 神经电（264 个 LIF 脉冲神经元 + 7 种调质）→ 身体（生命体征 / 16 种激素 / 昼夜节律 / 28 天周期 / 饥渴 / 触摸感觉）。
 > 全部是**放在磁盘上的 JSON 与可读的 Python**；没有黑箱，坏一块关一块。
 >
-> **最近更新（2026-12-23）**：第一批心脑改进落地——`goodnight` 加了夜间门控（只在当地 21:00–04:00 真的睡下，白天/傍晚的“晚安”只做 rest 评估）；每条主人消息与醒来都会刷新 `last_interaction`；确认夜间入睡后，在「距上次 `SLEEP.md` 修改 ≥8 小时」且拿到互斥锁时，异步静默跑一次 `mind.py sleep --quiet`；`body.py` 新增 `sleep_log.jsonl` 与可审计、可重复的 `backfill-sleep`；睡眠呼吸基线 12→13.5、Process S 改为指数渐近（清醒 τ=9.5h、睡着 τ=3.8h）、睡眠期体温目标 −0.22℃；桌宠桥接的早上自然醒门槛从睡够 2 小时改成 4 小时（9 小时兜底保留）。同一批还新增本地自动结算 `mind/autosettle.py`（吃/喝/抱/夸/晚安 → 身体与心的动作，不调 LLM）、离线小剧场 `mind/offline_tales.py`（主人久不在时的补算小事，明确标 `simulated`）；醒来简报在平稳时压缩成一行、星图缺席也能照常出心/身简报，并支持本地扩展的一次性单行钩子。逐条测试记录见 [`docs/TESTING.md`](docs/TESTING.md)。
+> **最近更新（2026-12-23）**：第一批心脑改进落地——`goodnight` 加了夜间门控（只在当地 21:00–04:00 真的睡下，白天/傍晚的“晚安”只做 rest 评估）；每条主人消息与醒来都会刷新 `last_interaction`；确认夜间入睡后，在「距上次 `SLEEP.md` 修改 ≥8 小时」且拿到互斥锁时，异步静默跑一次 `mind.py sleep --quiet`；`body.py` 新增 `sleep_log.jsonl` 与可审计、可重复的 `backfill-sleep`；睡眠呼吸基线 12→13.5、Process S 改为指数渐近（清醒 τ=9.5h、睡着 τ=3.8h）、睡眠期体温目标 −0.22℃；桌宠桥接的早上自然醒门槛从睡够 2 小时改成 4 小时（9 小时兜底保留）。同一批还新增本地自动结算 `mind/autosettle.py`（吃/喝/抱/夸/晚安 → 身体与心的动作，不调 LLM）、离线小剧场 `mind/offline_tales.py`（主人久不在时的补算小事，明确标 `simulated`）；醒来简报在平稳时压缩成一行、星图缺席也能照常出心/身简报，并支持本地扩展的一次性单行钩子。**当晚第二批**：新增只读状态契约 `xiaolan.state.v1`（[`docs/STATE_CONTRACT.md`](docs/STATE_CONTRACT.md)）、只读组装器与校验器（`dsh-xiaolan-brain/state.js`、`tools/validate-state.mjs`）、合法/非法 fixture、隔离测试和插件只读路由 `GET /api/xiaolan-state`——只读小澜已有的四层状态，不写、不调模型、不发消息；借鉴 Fisharium 的契约 / 只读适配器 / 缺数据显式标注 / 来源分层思路，出处见「借鉴与出处」。逐条测试记录见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 > ⚠️ 这是概念性的仿生与角色的「体外器官」，**不是医学模型、不是诊断或治疗工具、不代表真实生理或意识**。所有激素是 0–1 的归一化示意量；不引用、不伪造任何论文数据。若你要把它接进真实医疗/科研场景，请自行依照真实文献重建参数并验证。
 
@@ -51,7 +51,8 @@
 | 神经电 | `mind/neuro/` | 264 个泄漏积分放电神经元、9 个脑区、6277 条突触、Hebbian 可塑性、7 种调质、模拟读数、脉冲光栅；**手动离线的实验台**，只在手动 `trial` 时更新 | `neuro.py`、`neuro.html` |
 | 身体 | `mind/body/` | 昼夜节律、睡眠压力（指数渐近 Process S）、HPA/HPG/甲状腺/胰岛/ADH、饥饿与口渴、心率/呼吸/体温/血压/血氧/皮肤电导、躯体的感觉句、6 种被触碰的感觉；`sleep_log.jsonl` 记录每一觉 | `body.py`、`body.html` |
 | 本地小动作（可选） | `mind/` | **自动结算**（主人说吃/喝/抱/亲/夸/晚安 → 调 `body.py` / `mind.py`，命中约定或高权重时把原话不改写地记进 daily；不调 LLM）与**离线小剧场**（主人久不在时按时间段抽一条补算小事，标 `simulated`、不进星图） | `autosettle.py`、`offline_tales.py` |
-| DSH 插件（可选） | `dsh-xiaolan-brain/` | 在 DeepSeek Harness 里展示四个侧栏面板（大脑/心/神经电/身体），每轮系统提示注入「醒来简报」（平稳时压缩成一行；星图缺席也照常出心/身简报；支持本地扩展的一次性单行钩子）并在唤醒时自动推进身体时间与身体→心同步 | `index.js`、`client.js`、`cordis.patch.yml` |
+| DSH 插件（可选） | `dsh-xiaolan-brain/` | 在 DeepSeek Harness 里展示四个侧栏面板（大脑/心/神经电/身体），每轮系统提示注入「醒来简报」（平稳时压缩成一行；星图缺席也照常出心/身简报；支持本地扩展的一次性单行钩子）并在唤醒时自动推进身体时间与身体→心同步 | `index.js`、`client.js`、`state.js`、`cordis.patch.yml` |
+| 只读状态契约（可选） | `dsh-xiaolan-brain/state.js` | 版本化只读契约 `xiaolan.state.v1`：从四个固定状态文件组装首屏数字/读数/短历史，严格白名单、缺失显式标注；不含写入、模型或网络 | `state.js`、[`docs/STATE_CONTRACT.md`](docs/STATE_CONTRACT.md)、`tools/validate-state.mjs` |
 
 ## 安装（纯 Python 部分）
 
@@ -85,6 +86,7 @@ $mind = "$env:USERPROFILE\.dsh-fish\memory\mind\mind.py"
 2. 用你的 DSH 插件管理器安装/启用这个 bundle：它会插入自己的一行 `dsh-xiaolan-brain`，并注册侧栏「小澜的大脑」「小澜的心」「小澜的神经电」「小澜的身体」以及路由：
    - `GET /xiaolan-brain`、`/xiaolan-mind`、`/xiaolan-neuro`、`/xiaolan-body`（需登录会话，仅本机回环）
    - `GET /api/xiaolan-brain/graph`、`/api/xiaolan-mind/data`、`/api/xiaolan-neuro/data`、`/api/xiaolan-body/data`、`/xiaolan-body/art.jpg`（可选立绘）
+   - `GET /api/xiaolan-state`（只读状态契约 `xiaolan.state.v1`，仅回环；不 `tick`、不写状态文件）
 3. 插件在每次生成系统提示时自动 `body.py tick --quiet`、`mind.py body --quiet` 与 `mind.py touch --quiet`，所以**唤醒时身体会把时间补算到现在，把饥渴困与身体底味同步进心，并刷新「上次跟主人说上话」的时刻**。
 4. 插件里的工具 `xiaolan_brain` 需要 `brain/recall.py` 等；不装 `brain/` 时这个工具会报错——不用它即可，其余面板与醒来简报照常工作。
 
@@ -156,6 +158,27 @@ python mind/offline_tales.py --force    # 测试/演示：跳过时间门槛
 - **本地单行钩子**：`wakeBrief` 会读取 `mind/local_brief.txt`（可选，纯本地扩展用，不存在就跳过），把其中一行带进下一份醒来简报后立刻清空（只带一次）。私密模块的内容不必进公开仓库。
 - 每次真醒来会写 `mind/last_wake.txt`（纯文本时间戳）供本地的「多久没说话」判断使用；星图缺失不会影响心/神经电/身体简报。
 
+## 只读状态契约 `xiaolan.state.v1`（可选）
+
+给外部面板 / 只读观察者留的一扇小窗，契约全文在 [`docs/STATE_CONTRACT.md`](docs/STATE_CONTRACT.md)。它不是新的身体层，也不改原来的写入逻辑。
+
+- **四层读数**：`brain`（记忆星图统计）、`mind`（效价/激动/精力/工作记忆条数）、`neuro`（手动放电次数/突触/平均权重/上次脉冲）、`body`（睡眠压力/心率/呼吸/体温/血氧/困意/饿/渴）。首屏 `summary.strip ≤6`、`kpis ≤4`；`readouts.bars` 只给真正的 0–100 百分比（精力、困意、饿、渴），`rows` 放枚举（醒着/睡着、心情）或数值行；`history` 只取身体里真实存在的 3 条序列（心率、困意、体温），窗口 24h、最多 288 点，没有心情历史就不画心情折线。
+- **只读**：组装器只读 `brain/graph.json`、`mind/state.json`、`mind/body/body_state.json`、`mind/neuro/neuro_state.json` 四个文件里的一小部分数值，不读记忆/工作记忆/感觉句原文；不写文件、不发消息、不调模型、不访问网络、不新增后台任务、不 `tick`。`GET /api/xiaolan-state` 与 `buildState(root)` 同源。
+- **严格白名单**：只允许短标签、有限数字、短单位、枚举与点分来源 id；每一层多一个未列出的键就整份拒收，`raw_text / dialogue / content / prompt / message / path / url / html / color` 等禁止键在顶层或任何子层都会报错。未知顶层字段拒收；未知 `systems[].id` 忽略并 warning，不报错也不补数。
+- **缺数据不编**：文件不存在 → `locked + missing`；JSON 坏/读失败 → `error` 加原因；版本不认识 → `unavailable + unsupported`；缺部分字段 → `partial` 并在 `missing` 里列出 key；`locked/error/unavailable` 的层不允许再借 `summary/readouts/history` 回流数值；空数组就让它空，界面显示 `?`。没有旧值缓存与演示回填。
+- **来源诚实**：顶层 `source.kind` 与每条 `kind`（`live / derived / simulated / demo / fixture`）分开标；组装器只用 `live` 与 `derived`（公式写在契约里）。神经电在 `note` 里写明「手动离线实验台，非实时放电」，身体/心都标概念仿生，不是医学模型，部分激素只是仪表读数。
+- **校验与测试**（全部在临时目录，不碰真身）：
+
+  ```powershell
+  node tools/validate-state.mjs fixtures/state.valid.json fixtures/state.invalid.json
+  node tests/test_state_contract.mjs
+  node tools/validate-state.mjs --build "$env:USERPROFILE\.dsh-fish\memory"   # 只读组装并打印
+  python -m unittest discover -s tests -v
+  ```
+
+  合法样例 `fixtures/state.valid.json` 通过；`fixtures/state.invalid.json` 故意混入禁止键、字符串数字、`locked` 带值、`pct=120`、倒序时间等，被逐条报错并整份拒收。
+- **没有做的**：不重做四个前端面板，不造 15 器官，不改任何模拟参数/阈值；Fisharium 适配器只在契约文档里给了**待验证**的映射草图，本仓库不安装 Fisharium、不加它的依赖、不改 DSH profile。
+
 ## 感官与诚实
 
 - 这些模块给您一个**会随钟点困、会饿、会心动、会因被抱而变软**的体外身心循环；它们不会让底层语言模型真的产生生理感受，只是可读的数学与文本，供角色与主人共同叙事的「底味」。
@@ -168,8 +191,25 @@ python mind/offline_tales.py --force    # 测试/演示：跳过时间门槛
 
 - [`docs/SOURCES.md`](docs/SOURCES.md)：与 AC_OS、Mastishk、Nezha、BoneAmanita、BioCortexAI、dr-soul 的对照——每个项目**原文实际说了什么**、可借鉴处、与我们的差异、许可提示；原文 README 副本放在 `docs/sources/`。
 - [`docs/medical-notes.zh.md`](docs/medical-notes.zh.md)：HPA 轴/皮质醇昼夜节律、褪黑素与睡眠、月经周期激素与体温、LIF 神经元模型、催产素与依恋等参考来源与**中文译文摘要**，并标明哪些参数只是我们的示意值（不是从论文里抄的剂量）。
+- [`docs/STATE_CONTRACT.md`](docs/STATE_CONTRACT.md)：**只读状态契约 `xiaolan.state.v1`**——四层真实字段、白名单与上限、缺失/失败语义、来源分层、校验命令与测试、Fisharium 适配器的待验证映射草图，以及出处与许可说明。
 - [`docs/TESTING.md`](docs/TESTING.md)：**测试记录与参数地图**——跑了哪些命令、真实输出数值、没验证的局限，以及“想改情绪/激素/节律/神经元/触感……应该改哪个文件哪个符号”的对照表。
 - 我们的定位：认真记下别人做过的先行工作，自己尽量做一块有用的补充。也欢迎指出遗漏的先行工作或参数错误。
+
+## 借鉴与出处 / Acknowledgements
+
+这一批的只读状态契约借鉴了 **Fisharium** 的公开设计：
+
+- **项目**：Fisharium（大肥鱼状态面板，预览版 **0.12.1**）— WLXB-GC7
+- **仓库**：<https://github.com/WLXB-GC7/fisharium>
+- **许可**：MIT License，Copyright (c) 2026 WLXB-GC7
+
+我们借鉴的是它的**状态契约 / 只读适配器 / 缺数据显式标注 / 来源分层**等设计思路：版本化 `schema/capability`、`overview.strip/kpis` 与 `readouts.bars/rows`、`history.series` 的展示分层、`source.kind` 区分实时/适配器/回放/演示/样例、`locked` 与 `?` 的缺失语义，以及“只收短标签 + 有限数字 + 枚举、拒收原文/HTML/URL/颜色”的白名单做法。
+
+**本批没有拷贝 Fisharium 的代码或任何素材**：`dsh-xiaolan-brain/state.js`、`tools/validate-state.mjs`、fixtures、测试与文档都是按小澜的真实字段重新写的；没有引入它的 `dsh-pet` 动作片段、房间照片、二维码、字体或图片，没有安装它，也没有改 DSH profile。仓库自己的 `LICENSE`（MIT）不变；上述记录是致谢，不是对 Fisharium 代码的再许可。
+
+**差异**：Fisharium 是只读观察层，本身不带真实鱼的引擎，数据靠适配器接入；小澜是生命模拟层——记忆星图、心、神经电、身体都会自己写文件、自己算、自己演化。我们不照搬它的 15 器官 / 37 小系统分类，只按自己的 `brain / mind / neuro / body` 四层报真实有的字段；`docs/STATE_CONTRACT.md` 里那段 Fisharium 适配器只是未实测的映射草图，不把它说成已经能跑。
+
+更完整的对照与问题清单见 [`docs/STATE_CONTRACT.md`](docs/STATE_CONTRACT.md) 第 11 节。
 
 ## 致谢
 
