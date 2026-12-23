@@ -227,7 +227,7 @@ def apply_actions(actions, text_for_appraise, dry=False):
         return [{"dry": True, **a} for a in actions]
     body_mod = mind_mod = None
     try:
-        if any(a["do"] in ("eat", "drink", "touch") for a in actions):
+        if any(a["do"] in ("eat", "drink", "touch", "sleep", "goodnight") for a in actions):
             import body as body_mod  # noqa
         if any(a["do"] == "appraise" for a in actions):
             import mind as mind_mod  # noqa
@@ -247,7 +247,10 @@ def apply_actions(actions, text_for_appraise, dry=False):
             elif do == "goodnight":
                 GOODNIGHT_F.parent.mkdir(parents=True, exist_ok=True)
                 GOODNIGHT_F.write_text(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
-                rc, out = 0, "goodnight flag written"
+                # 说完晚安就真的让身子睡下（桥接早上会按作息叫醒；醒来时也会把睡着的那段按睡着补算）
+                rc, out = call_module(body_mod, ["sleep"])
+                rc = 0
+                out = "goodnight flag written; " + out
             else:
                 continue
             results.append({"do": do, "rc": rc, "out": out[:200]})

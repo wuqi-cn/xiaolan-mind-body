@@ -199,7 +199,15 @@ function quietState() {
 function wakeBrief(opts = {}) {
   // opts.tick=false 只给隔离测试用：不推进真身，只拼文字
   if (opts.tick !== false) {
-    try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runBody(['tick', '--quiet'], 12000) } catch { /* 身体补算时间失败就跳过 */ }
+    try {
+      const bsf = join(MIND, 'body', 'body_state.json')
+      if (existsSync(bsf)) {
+        let sleeping = false
+        try { sleeping = !!(JSON.parse(readFileSync(bsf, 'utf8')).clock || {}).sleeping } catch { /* 读不到就当醒着 */ }
+        if (sleeping) runBody(['wake'], 12000) // 真正醒来了：先把睡着的那段按睡着补算，再翻成醒着
+        else runBody(['tick', '--quiet'], 12000)
+      }
+    } catch { /* 身体补算时间失败就跳过 */ }
     try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runMind(['body', '--quiet'], 10000) } catch { /* 身体→心同步失败就跳过 */ }
     // 离线小剧场：主人很久没来时，按旧 last_wake 判断要不要在本地补一条小事件（门槛 45min / 间隔 100min 由脚本判断）
     try {

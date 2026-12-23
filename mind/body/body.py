@@ -254,8 +254,17 @@ def advance(st, minutes, end_dt=None, quiet=True):
         base_hr = 68 - (7 if sleeping else 0) + 6 * (hh["褪黑素"] if sleeping else 0)
         hr_target = base_hr + 26 * st["tension"] + 14 * (hh["去甲肾上腺素"] - 0.28) + 3 * max(0, (v["体温"] - 36.8)) + 4 * (v["血糖"] - 5)
         v["心率"] = r3(clamp(v["心率"] + (hr_target - v["心率"]) * min(1, dt_min / 2.0), 48, 146))
-        resp_target = 14 + (6 * st["tension"]) + 2 * (hh["孕激素"] > 0.5) - (2 if sleeping else 0)
-        v["呼吸"] = r3(clamp(v["呼吸"] + (resp_target - v["呼吸"]) * min(1, dt_min / 3.0), 9, 28))
+        # 呼吸不是钉在一条线上的：醒着时白天活动量更高，叠上两道慢起伏（约 23 分钟 / 9.5 分钟周期），
+        # 睡着时落到约 12 并轻轻起伏。紧张对呼吸的拉动也比早先更大（6→8）。
+        if sleeping:
+            resp_target = 12 + 8 * st["tension"] + 2 * (hh["孕激素"] > 0.5) \
+                + 0.35 * math.sin(2 * math.pi * h / 2.1)
+        else:
+            daypart = 0.5 * (1 + math.sin(2 * math.pi * (h - 7.0) / 24.0))
+            resp_target = 15.0 + 1.6 * daypart + 8 * st["tension"] + 2 * (hh["孕激素"] > 0.5) \
+                + 1.15 * math.sin(2 * math.pi * h * 60.0 / 23.0 + 0.4) \
+                + 0.65 * math.sin(2 * math.pi * h * 60.0 / 9.5 + 1.1)
+        v["呼吸"] = r3(clamp(v["呼吸"] + (resp_target - v["呼吸"]) * min(1, dt_min / 2.5), 9, 30))
         temp_target = 36.62 + 0.22 * math.cos((h - 17.0) / 24.0 * 2 * math.pi) + 0.16 * hh["孕激素"] + 0.10 * st["tension"]
         v["体温"] = r3(clamp(v["体温"] + (temp_target - v["体温"]) * min(1, dt_min / 25.0), 36.0, 37.6))
         v["收缩压"] = r3(clamp(103 + 18 * st["tension"] + 8 * (hh["去甲肾上腺素"] - 0.28), 90, 160))
@@ -397,8 +406,11 @@ def cmd_sleep(args):
 
 def cmd_wake(args):
     st = load_state()
+    # 先把睡着的那段时间按「睡着」补算完，再翻成醒着——早先是先翻醒再补算，整夜会被当成熬夜。
+    if st["clock"].get("sleeping"):
+        st = advance(st, idle_minutes(st))
     st["clock"]["sleeping"] = False
-    st = advance(st, max(idle_minutes(st), 1))
+    st = advance(st, 1.0)
     st["tension"] = clamp(st["tension"] + 0.03, 0, 1)
     save_state(st)
     print("醒了。")
@@ -463,4 +475,3 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
-
