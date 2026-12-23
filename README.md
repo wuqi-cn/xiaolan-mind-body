@@ -4,9 +4,43 @@
 > 记忆星图（可选的第四层）→ 心（情绪 / 驱力 / 工作记忆 / 习惯 / 睡眠 / 回顾）→ 神经电（264 个 LIF 脉冲神经元 + 7 种调质）→ 身体（生命体征 / 16 种激素 / 昼夜节律 / 28 天周期 / 饥渴 / 触摸感觉）。
 > 全部是**放在磁盘上的 JSON 与可读的 Python**；没有黑箱，坏一块关一块。
 >
-> **最近更新（2026-12-23）**：新增本地自动结算 `mind/autosettle.py`（吃/喝/抱/夸/晚安 → 身体与心的动作，不调 LLM）、离线小剧场 `mind/offline_tales.py`（主人久不在时的补算小事，明确标 `simulated`）；醒来简报在平稳时压缩成一行、星图缺席也能照常出心/身简报，并支持本地扩展的一次性单行钩子；呼吸不再钉在基线上（醒着约 14–18 起伏、睡着约 12，紧张时更高）；说晚安会真的睡下、醒来会按睡着补算。逐条测试记录见 [`docs/TESTING.md`](docs/TESTING.md)。
+> **最近更新（2026-12-23）**：第一批心脑改进落地——`goodnight` 加了夜间门控（只在当地 21:00–04:00 真的睡下，白天/傍晚的“晚安”只做 rest 评估）；每条主人消息与醒来都会刷新 `last_interaction`；确认夜间入睡后，在「距上次 `SLEEP.md` 修改 ≥8 小时」且拿到互斥锁时，异步静默跑一次 `mind.py sleep --quiet`；`body.py` 新增 `sleep_log.jsonl` 与可审计、可重复的 `backfill-sleep`；睡眠呼吸基线 12→13.5、Process S 改为指数渐近（清醒 τ=9.5h、睡着 τ=3.8h）、睡眠期体温目标 −0.22℃；桌宠桥接的早上自然醒门槛从睡够 2 小时改成 4 小时（9 小时兜底保留）。同一批还新增本地自动结算 `mind/autosettle.py`（吃/喝/抱/夸/晚安 → 身体与心的动作，不调 LLM）、离线小剧场 `mind/offline_tales.py`（主人久不在时的补算小事，明确标 `simulated`）；醒来简报在平稳时压缩成一行、星图缺席也能照常出心/身简报，并支持本地扩展的一次性单行钩子。逐条测试记录见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 > ⚠️ 这是概念性的仿生与角色的「体外器官」，**不是医学模型、不是诊断或治疗工具、不代表真实生理或意识**。所有激素是 0–1 的归一化示意量；不引用、不伪造任何论文数据。若你要把它接进真实医疗/科研场景，请自行依照真实文献重建参数并验证。
+
+## 激素正名：哪些在驱动，哪些只是仪表读数
+
+按**代码里的实际用途**逐项核对（2026-12-23，`mind/body/body.py`、`mind/mind.py cmd_body`、`mind/neuro/neuro.py`）。16 种里 8 种进入了下游公式，8 种目前只是单向生成的监测读数；本批只正名，不新接任何回路。
+
+**驱动层激素（真正参与下游计算）**
+
+| 激素 | 在哪儿被谁读、影响什么 |
+|---|---|
+| 孕激素 | `body.py` 呼吸目标（>0.5 时 +2 次/分，醒着睡着都算）与体温目标（+0.16×孕激素） |
+| 褪黑素 | `body.py` 困意合成（×0.35）；睡着时心率目标里有 +6×褪黑素；同时是神经电调质 |
+| 去甲肾上腺素 | `body.py` 心率目标（14×偏移）、收缩压（8×）、舒张压（5×）、皮肤电导（4×）；同时是神经电调质 |
+| 皮质醇 | 身体内部只做 HPA 跟随；下游只经 `mind.py cmd_body` 的情绪底味项 −0.15×max(0, 皮质醇−0.28)；同时是神经电调质 |
+| 多巴胺 | `mind.py cmd_body` 情绪底味 +0.25×偏移；也是神经电调质（`neuro.py trial` 时改增益/阈值） |
+| 血清素 | `mind.py cmd_body` 情绪底味 +0.25×偏移；也是神经电调质 |
+| 催产素 | `mind.py cmd_body` 情绪底味 +0.25×偏移；≥0.60 时还会点亮「想靠过去」的工作记忆；也是神经电调质 |
+| 内啡肽 | `mind.py cmd_body` 情绪底味 +0.15×偏移；也是神经电调质 |
+
+> 注意：多巴胺、血清素、催产素、内啡肽、皮质醇推动的是**心**的情绪底味，不是身体内部的心率/呼吸公式（身体内部看的是孕激素、褪黑素、去甲肾上腺素）；`feel_text` 里提到催产素/内啡肽只影响感觉句的措辞。神经电的 7 种调质（上面 6 种 + 去甲肾上腺素）只在手动 `trial` 时改那一轮的增益/阈值。
+
+**监测读数（目前只由血糖/水分/周期/胃饱满度单向生成并显示，暂不反向调控）**
+
+| 读数 | 现在从哪来、缺了什么 |
+|---|---|
+| 雌激素 | 只由 `hpg(cycle_day)` 曲线生成，进 `history` 与面板；不参与任何下游公式 |
+| 睾酮 | 由 `hpg` 曲线生成，另被 success/proud 事件加一点，然后只显示 |
+| 甲状腺素 | 一条近常数（0.52 ± 0.03 正弦）的慢曲线，只显示；不影响代谢速度 |
+| 胰岛素 | 由血糖单向算出（0.08 + 0.75×…），只显示；不反过来降血糖 |
+| 胰高血糖素 | 由血糖单向算出，只显示；不反过来升血糖 |
+| 瘦素 | 由胃饱满度算出（0.15 + 0.65×胃），只显示；饿感公式直接用 `stomach`，不看它 |
+| 胃饥饿素 | 由胃饱满度算出（0.12 + 0.82×(1−胃)），只显示；不反过来驱动进食 |
+| 抗利尿激素 | 由水分单向算出（0.25 + 0.65×渴），只显示；水分流失公式不看它，不保水 |
+
+**神经电层的真实地位**：`mind/neuro/neuro.py` 目前是**手动离线的实验台**——只有手动运行 `python mind/neuro/neuro.py trial "…" --kind …` 才会放电并更新 `neuro_state.json`（截至 2026-12-23 上午 `counts.trials = 3`，最后一次在 12-22 14:24）；`autosettle.py` 与 DSH 插件都没有自动触发 `trial` 的代码。醒来简报里的「上次放电」只是最近一次手动试验的余韵，调质数值由身体 `tick` 同步的是当前值。**本批没有加自动 trial。**
 
 ## 它是什么（layers）
 
@@ -14,8 +48,8 @@
 |---|---|---|---|
 | 大脑皮层 / 海马体 | `brain/` | 记忆星图：TF-IDF 相似、并查集归拢、用进废退的强度、回忆扩散；自省与编年（可选） | `build_brain.py` / `engine.py` / `recall.py` / `reflect.py` |
 | 心 | `mind/` | 快乐/激动/精力、21 种情绪评估、四种驱力、7 格工作记忆与注意力、预期与多巴胺式预期差、习惯、想象/走神/猜心/叙事自我、睡前巩固 | `mind.py`、`mind.html` |
-| 神经电 | `mind/neuro/` | 264 个泄漏积分放电神经元、9 个脑区、6277 条突触、Hebbian 可塑性、7 种调质、模拟读数、脉冲光栅 | `neuro.py`、`neuro.html` |
-| 身体 | `mind/body/` | 昼夜节律、睡眠压力、HPA/HPG/甲状腺/胰岛/ADH、饥饿与口渴、心率/呼吸/体温/血压/血氧/皮肤电导、躯体的感觉句、6 种被触碰的感觉 | `body.py`、`body.html` |
+| 神经电 | `mind/neuro/` | 264 个泄漏积分放电神经元、9 个脑区、6277 条突触、Hebbian 可塑性、7 种调质、模拟读数、脉冲光栅；**手动离线的实验台**，只在手动 `trial` 时更新 | `neuro.py`、`neuro.html` |
+| 身体 | `mind/body/` | 昼夜节律、睡眠压力（指数渐近 Process S）、HPA/HPG/甲状腺/胰岛/ADH、饥饿与口渴、心率/呼吸/体温/血压/血氧/皮肤电导、躯体的感觉句、6 种被触碰的感觉；`sleep_log.jsonl` 记录每一觉 | `body.py`、`body.html` |
 | 本地小动作（可选） | `mind/` | **自动结算**（主人说吃/喝/抱/亲/夸/晚安 → 调 `body.py` / `mind.py`，命中约定或高权重时把原话不改写地记进 daily；不调 LLM）与**离线小剧场**（主人久不在时按时间段抽一条补算小事，标 `simulated`、不进星图） | `autosettle.py`、`offline_tales.py` |
 | DSH 插件（可选） | `dsh-xiaolan-brain/` | 在 DeepSeek Harness 里展示四个侧栏面板（大脑/心/神经电/身体），每轮系统提示注入「醒来简报」（平稳时压缩成一行；星图缺席也照常出心/身简报；支持本地扩展的一次性单行钩子）并在唤醒时自动推进身体时间与身体→心同步 | `index.js`、`client.js`、`cordis.patch.yml` |
 
@@ -43,7 +77,7 @@ $mind = "$env:USERPROFILE\.dsh-fish\memory\mind\mind.py"
 & $py "$env:USERPROFILE\.dsh-fish\memory\mind\neuro\neuro.py" trial "你好呀" --kind calm
 ```
 
-测试时可设置环境变量 `XIAOLAN_MIND_DIR` / `XIAOLAN_BODY_DIR` / `XIAOLAN_NEURO_DIR` 指向临时目录，不脏真身（`body.py` 在测试目录时不会同步真实神经状态）。
+测试时可设置环境变量 `XIAOLAN_MIND_DIR` / `XIAOLAN_BODY_DIR` / `XIAOLAN_BRAIN_DIR` / `XIAOLAN_NEURO_DIR` 指向临时目录，不脏真身（`body.py` 在测试目录时不会同步真实神经状态；`XIAOLAN_BRAIN_DIR` 让 `mind.py sleep` 不去动真星图）。`autosettle.py` 另有 `XIAOLAN_AUTOSETTLE_MEM`、`XIAOLAN_MIND_DIR`、`XIAOLAN_AUTO_DAILY`、`XIAOLAN_AUTO_BRAIN`、`XIAOLAN_AUTO_GOODNIGHT` 与测试用的 `XIAOLAN_AUTOSETTLE_NOW`（注入当前时间）。
 
 ### 作为 DSH 插件安装（可选，桌面档案）
 
@@ -51,7 +85,7 @@ $mind = "$env:USERPROFILE\.dsh-fish\memory\mind\mind.py"
 2. 用你的 DSH 插件管理器安装/启用这个 bundle：它会插入自己的一行 `dsh-xiaolan-brain`，并注册侧栏「小澜的大脑」「小澜的心」「小澜的神经电」「小澜的身体」以及路由：
    - `GET /xiaolan-brain`、`/xiaolan-mind`、`/xiaolan-neuro`、`/xiaolan-body`（需登录会话，仅本机回环）
    - `GET /api/xiaolan-brain/graph`、`/api/xiaolan-mind/data`、`/api/xiaolan-neuro/data`、`/api/xiaolan-body/data`、`/xiaolan-body/art.jpg`（可选立绘）
-3. 插件在每次生成系统提示时自动 `body.py tick --quiet` 与 `mind.py body --quiet`，所以**唤醒时身体会把时间补算到现在，并把饥渴困与身体底味同步进心**。
+3. 插件在每次生成系统提示时自动 `body.py tick --quiet`、`mind.py body --quiet` 与 `mind.py touch --quiet`，所以**唤醒时身体会把时间补算到现在，把饥渴困与身体底味同步进心，并刷新「上次跟主人说上话」的时刻**。
 4. 插件里的工具 `xiaolan_brain` 需要 `brain/recall.py` 等；不装 `brain/` 时这个工具会报错——不用它即可，其余面板与醒来简报照常工作。
 
 `dsh-xiaolan-brain/cordis.patch.yml` 只插入本插件自己，不包含其他第三方插件。**没有附带**任何私人记忆、对话记录、状态数据或立绘。
@@ -70,8 +104,9 @@ imagine "场景" --kind care --chance 0.6
 wander | guess "…" --about 主人 --likely 0.7 | settle "关键词" --right/--wrong
 narrate "我是谁的一句话" | habit find "线索" | habit use "名字"
 review --intent "…" --did "…" --gap "…"
-sleep                  # 睡前巩固：回基线、重放、写明天惦记、重建星图/自省
-body                   # 身体→心同步（插件自动调用）
+sleep [--quiet] [--skip-brain]   # 睡前巩固：回基线、重放、写明天惦记、重建星图/自省（--quiet 给自动巩固用）
+body [--quiet]         # 身体→心同步（插件自动调用）
+touch [--quiet]        # 只刷新 last_interaction：每条主人消息（autosettle 调用）与醒来时调用
 ```
 
 ### 神经电 `mind/neuro/neuro.py`
@@ -88,16 +123,25 @@ status                          # 全部读数 + 身体感觉
 event praise --intensity 0.7    # 一件事让心跳/激素起反应
 eat --amount 0.6  | drink --amount 0.25
 touch 摸头 | 拥抱 | 牵手 | 拍背 | 摸尾 | 亲一下 [--intensity 0.7]
-sleep | wake
+sleep | wake                    # sleep 记下睡眠开始快照；wake 把这一觉追加进 sleep_log.jsonl
+backfill-sleep --sleep-at "YYYY-MM-DD HH:MM:SS" --wake-at "YYYY-MM-DD HH:MM:SS" [--pressure-before 0.9] [--dry-run] [--state-dir DIR]
 ```
 `touch` 会淡淡升催产素/内啡肽等、改心率，并写下一句此刻的触感（例如被摸头时"头顶被掌心轻轻覆住，温热顺着发根漫下来，眼睛都要眯起来了"）。
+
+**睡眠相关的行为**
+
+- **夜间门控**：`autosettle` 的 `goodnight` 只在当地 21:00–04:00（含 21:00，不含 04:00；00:00–04:00 算夜里）才写 `last_goodnight.txt`、调 `body.py sleep`。窗口外只保留 `mind.py appraise --kind rest`，不写旗标、不改 `sleeping`、也绝不触发巩固。
+- **自动睡前巩固**：确认进入夜间睡眠后，若 `SLEEP.md` 不存在或距它上次修改 ≥8 小时，`autosettle` 先以独占方式创建 `mind/sleep_auto.lock`，再异步起一个静默子进程跑 `mind.py sleep --quiet`（不阻塞 goodnight 返回；失败不影响睡觉）；子进程结束（无论成败）释放锁。锁超过 30 分钟视为残留可被接手；锁在或未满 8 小时则跳过。`mind.py sleep` 本身的行为不变（重建星图/自省照旧）。
+- **`sleep_log.jsonl`**：`sleep` 时在 `clock.sleep_start` 存下压力/心率/呼吸/体温/疲劳快照；`wake` 时追加一行（`id`、`source`、`sleep_at`、`wake_at`、`duration_min/h`、`sleep_pressure_before/after`、`hr/resp/temp/fatigue` 前后值、`formula`、`logged_at`）。醒着时再 `wake` 不会重复写。
+- **`backfill-sleep`**：把一段历史睡眠按当前公式回放到醒来时刻（状态先回到 `--sleep-at`，设 `sleeping=True` 与睡前压力，`advance` 到 `--wake-at`，再翻醒并走 1 分钟），默认读 `XIAOLAN_BODY_DIR` 或 `--state-dir` 指定的状态。同一 `(sleep_at, wake_at)` 已有记录就跳过，不重复写日志、不改状态；`--dry-run` 只回放并打印计划写入的记录，不落盘。**别拿真身做实验**：先用 `--dry-run` 或临时状态目录。
+- **数值**：睡眠呼吸目标基线 `13.5 + 8×紧张 + 2×(孕激素>0.5) + 0.35×sin(2πh/2.1)`；清醒呼吸公式不变。Process S：清醒 `sp += (1−sp)×(1−exp(−Δt_h/9.5))`，睡着 `sp *= exp(−Δt_h/3.8)`，仍夹在 0.02–1.0；`τ_w=9.5h` 是标定的（见 `docs/TESTING.md`：正常 00:20 睡→07:30 醒，睡前 0.85 左右、醒后 0.13 左右，连续三晚稳态不触底；`τ_w=18h` 太低，睡前只有 0.65–0.68）。睡眠期 `temp_target` 在原有昼夜余弦/孕激素/紧张项上再减 `0.22℃`，清醒时不变。桌宠桥接 `maybe_wake_up`：早上 06:30–11:00 且已睡 ≥4 小时，或一次睡满 ≥9 小时，才自动 `wake`（并刷新 `last_interaction`）。
 
 ### 本地自动结算 `mind/autosettle.py`（可选）
 ```
 # 从 stdin 读 JSON：{"text": "抱抱", "session": "demo", "seq": 1}；--dry-run 只算命中不执行
 echo '{"text":"抱抱"}' | python mind/autosettle.py
 ```
-- 由插件监听已提交的 `user/message` 后调用（**不调 LLM**）。意图词组 + 权重表：食物/喝水 → `body.py eat/drink`；摸摸/抱抱/亲亲/牵手/拍背/摸尾 → `body.py touch`；夸奖/关心/想念/晚安 → `mind.py appraise`；晚安另写 `last_goodnight.txt`。
+- 由插件监听已提交的 `user/message` 后调用（**不调 LLM**）。每条主人消息都先 `mind.py touch --quiet` 刷新 `last_interaction`（没命中任何动作也刷新，机器人自己的输出不走这条路）。意图词组 + 权重表：食物/喝水 → `body.py eat/drink`；摸摸/抱抱/亲亲/牵手/拍背/摸尾 → `body.py touch`；夸奖/关心/想念/晚安 → `mind.py appraise`；夜里的晚安（21:00–04:00）另写 `last_goodnight.txt`、让身体睡下，并在 ≥8h 门槛与锁都满足时自动静默巩固。
 - 权重修正：开玩笑/如果/假设 ×0.15，问句 ×0.6，否定不触发；≥0.35 才执行动作。情绪权重 ≥0.90 或命中约定词（答应/说好/约定/保证/只认/永远/记住…）时，把原句不改写追加到 daily（标注来源 session#seq），重建星图；同一句 12 小时内去重。记录在 `mind/autosettle_log.jsonl`。
 
 ### 离线小剧场 `mind/offline_tales.py`（可选）

@@ -36,7 +36,7 @@
 
 - 真身初始化（praise / care / intimacy 事件后）：醒着，心率 **69**、呼吸 14、体温 36.7℃、血压 103/65、血氧 98.2%、血糖 5.2 mmol/L、皮肤电导 3.0 µS；困意 20%、饿 53%、渴 22%；周期第 11.0 天（卵泡期）。共享调质：多巴胺 0.57 / 血清素 0.59 / 催产素 0.55 / 去甲肾上腺素 0.29 / 内啡肽 0.43 / 褪黑素 0.13 / 皮质醇 0.20。
 - 对照试验（临时目录）：`event threat --intensity 0.9` → 心率 **72 → 79** 次/分，皮肤电导 **3.4 → 7.1 µS**，紧张 0.36；再 `event care --intensity 0.9` → 心率回落 71、皮肤电导 3.7、紧张 0.05。
-- 睡眠测试：`sleep` + `tick --minutes 480` → 心率 62、呼吸 12、体温 36.6℃、困意耗尽、饥饿升到 90%；`wake` 后心率 65–71 区间。
+- 睡眠测试（**第一批之前的旧记录**）：`sleep` + `tick --minutes 480` → 心率 62、呼吸 12、体温 36.6℃、困意耗尽、饥饿升到 90%；`wake` 后心率 65–71 区间。2026-12-23 第一批之后睡眠呼吸基线改为 **13.5**、睡眠体温再降 0.22℃，新数字见下方 2026-12-23 第一批记录。
 - 触碰测试：`touch 摸头 --intensity 0.8` → 催产素升至 0.48、多巴胺 0.51、内啡肽 0.39，并写入触感句；`touch 拥抱 --intensity 0.9` → 催产素 0.52 等。
 - 自动时间：插件的 wakeBrief 在每次生成系统提示前调用 `body.py tick --quiet` 与 `mind.py body --quiet`；实测醒来后身体读数随时间更新、心简报出现「身体：肚子空空的，有点饿」等工作记忆。
 
@@ -68,6 +68,22 @@
   - `body.py cmd_wake` 修复：先把睡着的那段按「睡着」补算完，再把 `sleeping` 翻成假（早先顺序反了，整夜会被按熬夜算，睡眠压力不降反升）。隔离测试：睡 8 小时后 `cmd_wake` → 醒着、睡眠压力 0.021、困意 0.155。（临时目录 `_tmp_body_test.py`。）
   - `autosettle.py`：`goodnight` 动作现在会调用 `body.py sleep`（说晚安就真的睡下）；隔离测试：「晚安」→ rest 评估 + 写 `last_goodnight.txt` + `clock.sleeping=True`。（临时目录 `_tmp_autosettle_test.py`。）
   - `index.js wakeBrief`：醒来时若 `body_state.clock.sleeping` 为真，先调 `body.py wake` 把睡着那段补算掉再醒来，否则照旧 `tick`。`node --check` 通过，插件重载（enabled false→true）生效。本地桌宠桥接（不在仓库）的 `heartbeat` 同步加：早上 6:30–11:00 睡够 2 小时、或一次睡满 9 小时，就本地自动 `body.py wake`（不花 token）。
+- **2026-12-23 第一批心脑改进**（`tests/test_batch1.py`，`python -m unittest discover -s tests -v`，12 项全过；全部在 tempfile 隔离目录里，用 `XIAOLAN_MIND_DIR` / `XIAOLAN_BODY_DIR` / `XIAOLAN_BRAIN_DIR` / `XIAOLAN_AUTOSETTLE_*`，不碰真身状态与星图）：
+  - **夜间门控**：窗口外 10:00、15:30、20:59:59、04:00:00 说「晚安」→ 身体不睡（连 `body_state.json` 都不新建）、不写 `last_goodnight.txt`、`SLEEP.md` 不变、无锁；`mind` 仍做 `rest` 评估并刷新 `last_interaction`。窗口内 21:00:00、23:30、次日 02:00、03:59:59 → 真睡下、`last_goodnight.txt` 写入注入的时刻。
+  - **自动 `mind.py sleep --quiet`**：`SLEEP.md` mtime 为刚刚（<8h）时 `auto_sleep.started=False`（reason `gate:last_sleep_md_…`）；mtime 9 小时前时 `started=True`，goodnight 立即返回（<15s 断言，实际远小于），异步子进程写出 `SLEEP.md` 的「睡前巩固」并释放 `sleep_auto.lock`，身体仍 `sleeping=True`。立刻再说一次晚安（22:01）被 8h 门槛挡住：`SLEEP.md` 内容与 mtime 都不变。预置一把新锁 → reason `locked`、`SLEEP.md` 不动、不删别人的锁；把锁 mtime 拨到 40 分钟前 → 视为残留可接手，完成后再释放。
+  - **`last_interaction`**：中性句「今天天气不错」→ `hits=[]`、`actions=[]`，但 `body.last_interaction` 刷新到当前时间，`appraisals` 不增加、`events.jsonl` 不新增。`mind.py wake` 同样刷新。`drift(st, 1.0)`：时间戳停在 5 小时前时亲近缺口 **+0.072**（0.012 正常上涨 + 0.02×3h 额外项）；刚由消息刷新（1 分钟前）后只 **+0.012**，不再虚高。
+  - **`sleep_log.jsonl`**：`body.py sleep` 在 `clock.sleep_start` 写快照；模拟睡 7 小时后 `wake` 追加 1 条可 `json.loads` 的记录（`id/source/sleep_at/wake_at/duration_min/duration_h/sleep_pressure_before/after/hr/resp/temp/fatigue` 前后值、`formula`、`logged_at`），`duration_h≈7.0`，睡眠压力从约 0.18 降到约 0.03；醒着时再 `wake` 不再追加。
+  - **`backfill-sleep`**（临时状态 `sleep_pressure=0.9`，`2026-12-20 00:20 → 07:30`）：`--dry-run` 不写日志、不改状态文件；实跑追加 1 条 `source=backfill`、`duration_min=430.0`，睡眠压力 **0.9 → 0.138**（解析值 0.9×exp(−7.167/3.8)=0.1365；30 分钟离散步长加醒后 1 分钟到 0.138），状态 `updated` 到 07:31:00；同参数再跑输出「已经补记过」，日志仍 1 行、状态不变。
+  - **睡眠呼吸基线 13.5**：孤立睡着（紧张 0）从 0:00 起每 30 分钟采样 6 小时，12 个点 **13.16–13.85** 次/分（含 0.35 的 2.1h 正弦起伏），末值 13.23；醒着公式保持原样。
+  - **Process S 指数渐近（`τ_w=9.5h`, `τ_s=3.8h`）三晚模拟**（07:30 醒 → 次日 00:20 睡，清醒 16h50m；00:20 → 07:30 睡 7h10m；初值 `sp=0.18`）：
+    | 夜 | 睡前 sp（旧线性 → 新指数） | 醒后 sp（旧 → 新） | 醒后困意（旧 → 新） | 醒后心率 | 醒后呼吸 | 醒后体温 |
+    |---|---|---|---|---|---|---|
+    | 第 1 晚 | 1.000 → **0.861** | 0.176 → **0.131** | 0.135 → **0.097** | 61.63 | 13.35 | 36.24℃ |
+    | 第 2 晚 | 1.000 → **0.852** | 0.176 → **0.129** | 0.135 → **0.096** | 61.63 | 13.35 | 36.25℃ |
+    | 第 3 晚 | 1.000 → **0.852** | 0.176 → **0.129** | 0.135 → **0.096** | 61.63 | 13.35 | 36.25℃ |
+    - 旧线性每晚睡前都贴死 1.000；新指数稳定在 0.85 左右，三晚后醒来 sp≈0.129（远高于 0.02 下限，不触底），困意约 10%、心率 62、呼吸 13.35、体温 36.25℃。τ_w 候选对比（其它不变）：8h→睡前 0.895–0.900；9h→0.866–0.874；**9.5h→0.852–0.861（选用）**；10h→0.838–0.848；18h→0.646–0.678（太低，会变成熬夜也不困）。τ_w=9.5 时连续不睡：16h→0.838、24h→0.930、30h→0.963、40h→0.987，不硬贴 1.0。
+  - **睡眠体温 −0.22℃**：同一初始状态（00:00，36.62℃，紧张 0）分别醒着/睡着推进 5 小时，醒着 36.417℃、睡着 36.197℃，差 **0.220℃**；清醒体温目标未改。
+  - **桌宠桥接**（本地私有，不在仓库）：`pet_bridge.maybe_wake_up` 的早醒条件改为 06:30–11:00 且已睡 **≥4h**，9h 兜底保留；醒来成功后调用 `mind.py touch --quiet`。`node --check` 与 `py_compile` 通过。
 
 ## 二、没有验证什么 / 局限
 
@@ -93,7 +109,12 @@
 | 昼夜节律（褪黑素/皮质醇峰谷） | `body.py` → `circadian(h)` | 现在是余弦近似（褪黑素峰值约 3 点、皮质醇约 8 点），换公式即可做夜猫子/早起型 |
 | 28 天周期激素与体温 | `body.py` → `hpg(day)`、`temp_target` 里的孕激素项、`default_state()["cycle_day"]` | 周期只驱动激素与体温基线等，不参与决策 |
 | 心率/血压/体温反应强度 | `body.py` → `advance()` 内的 `hr_target`、`resp_target`、`temp_target`、`皮肤电导` 等行与各自 τ | 想更“敏感”就加大紧张/去甲肾上腺素系数 |
-| 血糖/胰岛素、饥渴、睡眠压力 | `body.py` → `advance()` 的 `stomach`、`血糖`/`胰岛素`、`water`/`抗利尿激素`、`sleep_pressure` 增减率和 `_sleepy` 合成 | 步长 30 分钟一步、单次最多补 7 天 |
+| 血糖/胰岛素、饥渴、睡眠压力 | `body.py` → `advance()` 的 `stomach`、`血糖`/`胰岛素`、`water`/`抗利尿激素`、`sleep_pressure`（`TAU_AWAKE_BUILD_H=9.5`、`TAU_SLEEP_DECAY_H=3.8`）与 `_sleepy` 合成 | 步长 30 分钟一步、单次最多补 7 天；改 τ 后按 `tests/test_batch1.py` 的三晚模拟重新看睡前/醒后数值 |
+| 睡眠呼吸基线、睡眠体温降幅 | `body.py` → `SLEEP_RESP_BASE=13.5`、`SLEEP_TEMP_DROP=0.22` | 清醒呼吸/体温公式不受影响；对应测试 `test_sleep_resp_baseline_13_5`、`test_sleep_temp_drop_022` |
+| 晚安门控、自动巩固门槛与锁 | `autosettle.py` → `NIGHT_START_H/NIGHT_END_H`、`AUTO_SLEEP_MIN_HOURS=8.0`、`maybe_auto_mind_sleep`、`AUTO_SLEEP_LOCK_STALE_S` | 锁文件 `mind/sleep_auto.lock`；测试用 `XIAOLAN_AUTOSETTLE_NOW` 注入时间 |
+| `last_interaction` 刷新入口 | `mind.py → cmd_touch`（每次主人消息由 `autosettle.process` 调；`cmd_wake` 与插件 `wakeBrief` 也调） | 只刷新时刻，不触发情绪评估；`drift()` 的亲近额外项只在超过 2 小时没刷新时才涨 |
+| 睡眠日志与补记 | `body.py` → `SLEEP_LOG_F`、`cmd_sleep`/`cmd_wake` 中的 `sleep_start` 快照、`cmd_backfill_sleep` | 同一 `(source,sleep_at,wake_at)` 不重复写；补记先用 `--dry-run` 或 `--state-dir` 指测试目录 |
+| 早上自然醒门槛 | 本地私有 `pet_bridge.py` → `maybe_wake_up`（不在仓库） | 06:30–11:00 且已睡 ≥4h，或一次睡满 9h；醒来成功后 `mind.py touch --quiet` |
 | 神经元的数量/脑区划分/颜色 | `neuro/neuro.py` → `REGIONS`（key、名、数量、颜色、画布坐标） | 改数会改变 `N` 与 `OFFSET`，并让旧 `weights.npz` 自动重建（删除 `weights.npz` 或换 `XIAOLAN_NEURO_DIR`） |
 | 七种调质的基线、事件剂量 | `neuro.py` → `MODS`、`MOD_BASE`、`MOD_BUMPS` | 键名与 `body.py` 共享的七种保持一致，身体才会同步 |
 | LIF 动力学/兴奋性 | `neuro.py` → `TAU`、`V_TH`、`REFRAC`、`GAIN`、`WSCALE`、`GLOBAL_INH`、`STIM_AMP`、`BG_CURRENT`、`STEPS`、`STIM_MS` | 这些是一起调的安全区：提高 `WSCALE`/`GAIN` 可能点燃全面癫痫式放电（数值发散），降低会静默；改后建议先跑 `trial` 看各区 Hz 是否在个位到几十 |

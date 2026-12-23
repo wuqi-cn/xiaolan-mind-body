@@ -24,7 +24,7 @@
   - `schemas`：列出归拢概念及其成员
 - 每轮系统提示里会注入一小段「醒来简报」：最近的念头簇、还挂着的约定、`rules.md` 里的常驻铁律、心/神经电/身体状态、回忆前先核对原文，以及表情标记的说明（DSH 里发语音听不到，不再放语音标记）。
 - **平稳压缩**：愉悦/激动/困/饿/渴/紧张/催产素都在平稳范围时，简报只留 铁律 + 约定 + 一行状态（铁律与约定永不压缩）；星图缺席时只少星图那几行，心/神经电/身体照常出。
-- **本地小动作**：`session/event` 监听已提交的用户消息后调 `mind/autosettle.py`，按关键词与权重调 `body.py` / `mind.py`（抱抱 → 拥抱、夸/晚安 → 情绪评估；不调 LLM）；唤醒时写 `mind/last_wake.txt`，并支持 `mind/local_brief.txt` 一次性单行扩展钩子。
+- **本地小动作**：`session/event` 监听已提交的用户消息后调 `mind/autosettle.py`，按关键词与权重调 `body.py` / `mind.py`（抱抱 → 拥抱、夸/晚安 → 情绪评估；不调 LLM）；每条主人消息与每次醒来都刷新 `mind.py touch`（`last_interaction`）；唤醒时写 `mind/last_wake.txt`，并支持 `mind/local_brief.txt` 一次性单行扩展钩子。晚安只在 21:00–04:00 入睡；≥8h 门槛 + 互斥锁满足时异步静默跑一次 `mind.py sleep --quiet`。
 
 ## 数据在哪
 

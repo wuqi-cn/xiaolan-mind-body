@@ -209,6 +209,7 @@ function wakeBrief(opts = {}) {
       }
     } catch { /* 身体补算时间失败就跳过 */ }
     try { if (existsSync(join(MIND, 'body', 'body_state.json'))) runMind(['body', '--quiet'], 10000) } catch { /* 身体→心同步失败就跳过 */ }
+    try { runMind(['touch', '--quiet'], 8000) } catch { /* 醒来时刷新「上次跟主人说上话」失败就跳过 */ }
     // 离线小剧场：主人很久没来时，按旧 last_wake 判断要不要在本地补一条小事件（门槛 45min / 间隔 100min 由脚本判断）
     try {
       const talesPy = join(MIND, 'offline_tales.py')

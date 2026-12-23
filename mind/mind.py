@@ -15,7 +15,8 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 BASE = Path(os.environ.get("XIAOLAN_MIND_DIR") or (Path(os.path.expanduser("~")) / ".dsh-fish" / "memory" / "mind"))
-BRAIN = Path(os.path.expanduser("~")) / ".dsh-fish" / "memory" / "brain"
+# 星图目录默认仍在 ~/.dsh-fish/memory/brain；测试时可用 XIAOLAN_BRAIN_DIR 指到临时目录，别动真星图
+BRAIN = Path(os.environ.get("XIAOLAN_BRAIN_DIR") or ((Path(os.path.expanduser("~")) / ".dsh-fish" / "memory" / "brain")))
 BODY_STATE = Path(os.path.expanduser("~")) / ".dsh-fish" / "memory" / "mind" / "body" / "body_state.json"
 NEURO_STATE = Path(os.path.expanduser("~")) / ".dsh-fish" / "memory" / "mind" / "neuro" / "neuro_state.json"
 STATE_F = BASE / "state.json"
@@ -450,6 +451,16 @@ def cmd_appraise(args):
     return 0
 
 
+def cmd_touch(args):
+    """主人发来一条消息（或刚醒来）：只刷新「上次跟主人说上话」的时刻，不触发情绪评估、不改情绪。"""
+    st = load_state()
+    st.setdefault("body", {})["last_interaction"] = ts()
+    save_state(st)
+    if not getattr(args, "quiet", False):
+        print("记下了：上次跟主人说上话 → " + st["body"]["last_interaction"])
+    return 0
+
+
 def cmd_see(args):
     """感知：听到主人/外面一句话，自动掂量它的情绪意味、写进心里。"""
     st = load_state()
@@ -802,6 +813,7 @@ def cmd_review(args):
 # ---------------------------------------------------------------- sleep
 def cmd_sleep(args):
     st = load_state()
+    quiet = bool(getattr(args, "quiet", False))
     a = st["affect"]
     b = a["baseline"]
     today = now().strftime("%Y-%m-%d")
@@ -850,7 +862,8 @@ def cmd_sleep(args):
     decay_habits()
     st["counters"]["sleeps"] += 1
     save_state(st)
-    print("\n".join(lines))
+    if not quiet:
+        print("\n".join(lines))
     if not args.skip_brain:
         py = sys.executable
         for script in ("build_brain.py", "reflect.py"):
@@ -859,9 +872,11 @@ def cmd_sleep(args):
                 continue
             try:
                 r = subprocess.run([py, str(p)], capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=180)
-                print("  · %s %s" % (script, "完成" if r.returncode == 0 else "出错了：" + (r.stderr or r.stdout)[-200:]))
+                if not quiet:
+                    print("  · %s %s" % (script, "完成" if r.returncode == 0 else "出错了：" + (r.stderr or r.stdout)[-200:]))
             except Exception as e:
-                print("  · %s 没跑成：%s" % (script, e))
+                if not quiet:
+                    print("  · %s 没跑成：%s" % (script, e))
 
 
 # ---------------------------------------------------------------- status / wake
@@ -1008,6 +1023,7 @@ def cmd_status(args):
 def cmd_wake(args):
     st = load_state()
     drift(st, idle_hours(st) * 0.5)
+    st.setdefault("body", {})["last_interaction"] = ts()
     save_state(st)
     print(wake_brief(st))
     td = load_json(TOMORROW_F, {})
@@ -1046,6 +1062,9 @@ def main(argv=None):
     se.add_argument("--kind")
     se.add_argument("--intensity", type=float, default=None)
     se.add_argument("--about")
+
+    tc = sub.add_parser("touch", help="刷新「上次跟主人说上话」的时刻（每条主人消息/醒来时调用，不做情绪评估）")
+    tc.add_argument("--quiet", action="store_true")
 
     it = sub.add_parser("intend", help="记下一个打算去做的事（前额叶的待办）")
     it.add_argument("text")
@@ -1101,6 +1120,7 @@ def main(argv=None):
 
     sl = sub.add_parser("sleep", help="睡前巩固：回落、重放、写明天的惦记、重建星图与自省")
     sl.add_argument("--skip-brain", action="store_true")
+    sl.add_argument("--quiet", action="store_true", help="静默执行（自动巩固用，不往 stdout 打印）")
 
     args = p.parse_args(argv)
     if getattr(args, "dir", None):
@@ -1129,6 +1149,8 @@ def main(argv=None):
         return cmd_attend(args) or 0
     if args.cmd == "see":
         return cmd_see(args) or 0
+    if args.cmd == "touch":
+        return cmd_touch(args) or 0
     if args.cmd == "intend":
         return cmd_intend(args) or 0
     if args.cmd == "done":

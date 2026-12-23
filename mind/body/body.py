@@ -17,7 +17,14 @@ if hasattr(sys.stdout, "reconfigure"):
 BASE = Path(os.environ.get("XIAOLAN_BODY_DIR") or (Path(os.path.expanduser("~")) / ".dsh-fish" / "memory" / "mind" / "body"))
 STATE_F = BASE / "body_state.json"
 HISTORY_F = BASE / "history.jsonl"
+SLEEP_LOG_F = BASE / "sleep_log.jsonl"
 NEURO_STATE = Path(os.path.expanduser("~")) / ".dsh-fish" / "memory" / "mind" / "neuro" / "neuro_state.json"
+
+# 睡眠 / 清醒参数（2026-12-23 第一批重新标定）
+TAU_AWAKE_BUILD_H = 9.5   # 清醒期 Process S 指数渐近的时间常数（小时）
+TAU_SLEEP_DECAY_H = 3.8   # 睡眠期 Process S 指数衰减的时间常数（小时）
+SLEEP_RESP_BASE = 13.5    # 睡着时的目标呼吸基线（次/分）
+SLEEP_TEMP_DROP = 0.22    # 睡着时体温目标下调（℃）
 
 SHARED = ["多巴胺", "血清素", "催产素", "去甲肾上腺素", "内啡肽", "褪黑素", "皮质醇"]
 EXTRA_HORMONES = ["雌激素", "孕激素", "睾酮", "甲状腺素", "胰岛素", "胰高血糖素", "瘦素", "胃饥饿素", "抗利尿激素"]
@@ -199,7 +206,7 @@ def feel_text(st):
     return "，".join(parts) + "。"
 
 
-def advance(st, minutes, end_dt=None, quiet=True):
+def advance(st, minutes, end_dt=None, quiet=True, persist=True):
     """把身体推进 minutes 分钟：一步一步积分，最后落盘。"""
     if minutes <= 0:
         return st
@@ -219,8 +226,11 @@ def advance(st, minutes, end_dt=None, quiet=True):
         mel_t, cor_t = circadian(h)
         # 应激的衰退（半衰期 ~10 分钟）
         st["tension"] = clamp(st["tension"] * (0.5 ** (dt_min / 10.0)), 0, 1)
-        # 睡眠压力
-        st["sleep_pressure"] = clamp(st["sleep_pressure"] + (dt_h * (-0.115 if sleeping else 0.052)), 0.02, 1.0)
+        # 睡眠压力（Process S）：清醒时指数渐近 1，睡着时指数衰减；不再线性增减
+        if sleeping:
+            st["sleep_pressure"] = clamp(st["sleep_pressure"] * math.exp(-dt_h / TAU_SLEEP_DECAY_H), 0.02, 1.0)
+        else:
+            st["sleep_pressure"] = clamp(st["sleep_pressure"] + (1.0 - st["sleep_pressure"]) * (1.0 - math.exp(-dt_h / TAU_AWAKE_BUILD_H)), 0.02, 1.0)
         # HPA / 蓝斑：皮质醇慢慢跟，去甲肾上腺素快一点
         cor_target = clamp(cor_t + 0.50 * st["tension"], 0.04, 0.98)
         hh["皮质醇"] = clamp(hh["皮质醇"] + (cor_target - hh["皮质醇"]) * min(1, dt_min / 45.0), 0.02, 0.98)
@@ -255,9 +265,9 @@ def advance(st, minutes, end_dt=None, quiet=True):
         hr_target = base_hr + 26 * st["tension"] + 14 * (hh["去甲肾上腺素"] - 0.28) + 3 * max(0, (v["体温"] - 36.8)) + 4 * (v["血糖"] - 5)
         v["心率"] = r3(clamp(v["心率"] + (hr_target - v["心率"]) * min(1, dt_min / 2.0), 48, 146))
         # 呼吸不是钉在一条线上的：醒着时白天活动量更高，叠上两道慢起伏（约 23 分钟 / 9.5 分钟周期），
-        # 睡着时落到约 12 并轻轻起伏。紧张对呼吸的拉动也比早先更大（6→8）。
+        # 睡着时落到约 13.5 并轻轻起伏。紧张对呼吸的拉动也比早先更大（6→8）。
         if sleeping:
-            resp_target = 12 + 8 * st["tension"] + 2 * (hh["孕激素"] > 0.5) \
+            resp_target = SLEEP_RESP_BASE + 8 * st["tension"] + 2 * (hh["孕激素"] > 0.5) \
                 + 0.35 * math.sin(2 * math.pi * h / 2.1)
         else:
             daypart = 0.5 * (1 + math.sin(2 * math.pi * (h - 7.0) / 24.0))
@@ -265,7 +275,8 @@ def advance(st, minutes, end_dt=None, quiet=True):
                 + 1.15 * math.sin(2 * math.pi * h * 60.0 / 23.0 + 0.4) \
                 + 0.65 * math.sin(2 * math.pi * h * 60.0 / 9.5 + 1.1)
         v["呼吸"] = r3(clamp(v["呼吸"] + (resp_target - v["呼吸"]) * min(1, dt_min / 2.5), 9, 30))
-        temp_target = 36.62 + 0.22 * math.cos((h - 17.0) / 24.0 * 2 * math.pi) + 0.16 * hh["孕激素"] + 0.10 * st["tension"]
+        temp_target = 36.62 + 0.22 * math.cos((h - 17.0) / 24.0 * 2 * math.pi) + 0.16 * hh["孕激素"] + 0.10 * st["tension"] \
+            - (SLEEP_TEMP_DROP if sleeping else 0.0)
         v["体温"] = r3(clamp(v["体温"] + (temp_target - v["体温"]) * min(1, dt_min / 25.0), 36.0, 37.6))
         v["收缩压"] = r3(clamp(103 + 18 * st["tension"] + 8 * (hh["去甲肾上腺素"] - 0.28), 90, 160))
         v["舒张压"] = r3(clamp(65 + 11 * st["tension"] + 5 * (hh["去甲肾上腺素"] - 0.28), 55, 105))
@@ -283,7 +294,8 @@ def advance(st, minutes, end_dt=None, quiet=True):
     st["history"].append({"at": st["updated"], "hr": v["心率"], "temp": v["体温"], "glucose": v["血糖"], "sleepy": st["_sleepy"],
                           "cortisol": hh["皮质醇"], "oxy": hh["催产素"], "dopa": hh["多巴胺"], "mel": hh["褪黑素"], "est": hh["雌激素"], "prog": hh["孕激素"], "tension": r3(st["tension"])})
     st["history"] = st["history"][-600:]
-    save_state(st)
+    if persist:
+        save_state(st)
     return st
 
 
@@ -396,9 +408,60 @@ def cmd_touch(args):
     return 0
 
 
+def _snapshot(st):
+    v = st["vitals"]
+    return {"pressure": r3(st["sleep_pressure"]), "hr": v["心率"], "resp": v["呼吸"], "temp": v["体温"], "fatigue": r3(st["fatigue"])}
+
+
+def read_sleep_records():
+    if not SLEEP_LOG_F.exists():
+        return []
+    out = []
+    for line in SLEEP_LOG_F.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            out.append(json.loads(line))
+        except Exception:
+            continue
+    return out
+
+
+def write_sleep_record(rec):
+    """追加一条睡眠记录；同一个 id 已经存在就不重复写。返回是否真的追加了。"""
+    ids = {r.get("id") for r in read_sleep_records()}
+    if rec.get("id") in ids:
+        return False
+    SLEEP_LOG_F.parent.mkdir(parents=True, exist_ok=True)
+    with open(SLEEP_LOG_F, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    return True
+
+
+def make_sleep_record(sleep_at, wake_at, before, after_st, source="live"):
+    v = after_st["vitals"]
+    dur_min = max(0.0, (parse_ts(wake_at) - parse_ts(sleep_at)).total_seconds() / 60.0)
+    return {
+        "id": "%s|%s|%s" % (source, sleep_at, wake_at),
+        "source": source,
+        "sleep_at": sleep_at, "wake_at": wake_at,
+        "duration_min": round(dur_min, 1), "duration_h": round(dur_min / 60.0, 3),
+        "sleep_pressure_before": r3(before.get("pressure", 0.0)),
+        "sleep_pressure_after": r3(after_st["sleep_pressure"]),
+        "hr_before": before.get("hr"), "hr_after": v["心率"],
+        "resp_before": before.get("resp"), "resp_after": v["呼吸"],
+        "temp_before": before.get("temp"), "temp_after": v["体温"],
+        "fatigue_before": before.get("fatigue"), "fatigue_after": r3(after_st["fatigue"]),
+        "formula": {"awake_tau_h": TAU_AWAKE_BUILD_H, "sleep_tau_h": TAU_SLEEP_DECAY_H},
+        "logged_at": ts(),
+    }
+
+
 def cmd_sleep(args):
     st = load_state(); st = advance(st, idle_minutes(st))
     st["clock"]["sleeping"] = True; st["clock"]["sleep_since"] = ts()
+    st["clock"]["sleep_start"] = _snapshot(st)
     save_state(st)
     print("躺下睡了。心率会慢慢降下来，褪黑素上来，身体开始修补。")
     print("（醒来时用 body.py wake，或叫醒我）")
@@ -407,14 +470,82 @@ def cmd_sleep(args):
 def cmd_wake(args):
     st = load_state()
     # 先把睡着的那段时间按「睡着」补算完，再翻成醒着——早先是先翻醒再补算，整夜会被当成熬夜。
-    if st["clock"].get("sleeping"):
+    clk = st["clock"]
+    was_sleeping = bool(clk.get("sleeping"))
+    since = clk.get("sleep_since") or ""
+    start = dict(clk.get("sleep_start") or {})
+    if was_sleeping:
         st = advance(st, idle_minutes(st))
-    st["clock"]["sleeping"] = False
+    wake_mark = st["updated"] if was_sleeping else ""
+    clk["sleeping"] = False
     st = advance(st, 1.0)
     st["tension"] = clamp(st["tension"] + 0.03, 0, 1)
+    if was_sleeping and since:
+        if not start:
+            start = _snapshot(st)
+        rec = make_sleep_record(since, wake_mark or ts(), start, st, source="live")
+        write_sleep_record(rec)
+        clk.pop("sleep_start", None)
+        clk["last_wake"] = ts()
     save_state(st)
     print("醒了。")
     print_brief(st)
+
+
+def cmd_backfill_sleep(args):
+    """把一段历史睡眠按当前公式回放到醒来时刻：可 dry-run、可审计、同一段不重复写日志。
+    默认读 XIAOLAN_BODY_DIR 指定的状态目录；也可用 --state-dir 明确指定，不会去动别的目录。"""
+    global BASE, STATE_F, HISTORY_F, SLEEP_LOG_F
+    old = (BASE, STATE_F, HISTORY_F, SLEEP_LOG_F)
+    try:
+        if args.state_dir:
+            BASE = Path(args.state_dir).resolve()
+            STATE_F = BASE / "body_state.json"
+            HISTORY_F = BASE / "history.jsonl"
+            SLEEP_LOG_F = BASE / "sleep_log.jsonl"
+        try:
+            sleep_dt = datetime.strptime(args.sleep_at.strip(), "%Y-%m-%d %H:%M:%S")
+            wake_dt = datetime.strptime(args.wake_at.strip(), "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            print("时间格式要写成 YYYY-MM-DD HH:MM:SS")
+            return 2
+        mins = (wake_dt - sleep_dt).total_seconds() / 60.0
+        if mins <= 0 or mins > 7 * 24 * 60:
+            print("wake-at 必须晚于 sleep-at，且时长不超过 7 天。")
+            return 2
+        sleep_at, wake_at = ts(sleep_dt), ts(wake_dt)
+        rec_id = "backfill|%s|%s" % (sleep_at, wake_at)
+        if rec_id in {r.get("id") for r in read_sleep_records()}:
+            print("这段睡眠已经补记过（%s），不重复写日志、不改状态。" % rec_id)
+            return 0
+        st = load_state()
+        if st["clock"].get("sleeping"):
+            print("身体当前正处于睡眠中；先 wake，再补记历史睡眠。")
+            return 2
+        p_before = clamp(float(args.pressure_before), 0.02, 1.0) if args.pressure_before is not None else clamp(float(st.get("sleep_pressure", 0.18)), 0.02, 1.0)
+        sim = json.loads(json.dumps(st))
+        before = _snapshot(sim)
+        before["pressure"] = r3(p_before)
+        sim["sleep_pressure"] = p_before
+        sim["updated"] = sleep_at
+        sim["clock"]["sleeping"] = True
+        sim["clock"]["sleep_since"] = sleep_at
+        sim["clock"].pop("sleep_start", None)
+        sim = advance(sim, mins, persist=False)
+        sim["clock"]["sleeping"] = False
+        sim = advance(sim, 1.0, persist=False)
+        sim["tension"] = clamp(sim["tension"] + 0.03, 0, 1)
+        rec = make_sleep_record(sleep_at, wake_at, before, sim, source="backfill")
+        rec["pressure_before_arg"] = args.pressure_before
+        if args.dry_run:
+            print(json.dumps({"dry_run": True, "state_dir": str(BASE), "would_log": rec}, ensure_ascii=False))
+            return 0
+        write_sleep_record(rec)
+        save_state(sim)
+        print(json.dumps({"state_dir": str(BASE), "logged": rec}, ensure_ascii=False))
+        return 0
+    finally:
+        BASE, STATE_F, HISTORY_F, SLEEP_LOG_F = old
 
 
 def print_brief(st, full=False):
@@ -453,6 +584,12 @@ def main(argv=None):
     tc.add_argument("--intensity", type=float, default=0.7)
     sub.add_parser("sleep", help="躺下睡觉")
     sub.add_parser("wake", help="醒来")
+    bf = sub.add_parser("backfill-sleep", help="把一段历史睡眠按当前公式回放到醒来时刻（可审计、不重复写日志）")
+    bf.add_argument("--sleep-at", required=True, help="入睡时间 YYYY-MM-DD HH:MM:SS")
+    bf.add_argument("--wake-at", required=True, help="醒来时间 YYYY-MM-DD HH:MM:SS")
+    bf.add_argument("--pressure-before", type=float, default=None, help="睡前睡眠压力（默认用当前状态的 sleep_pressure）")
+    bf.add_argument("--dry-run", action="store_true", help="只回放并打印，不写状态、不写日志")
+    bf.add_argument("--state-dir", default="", help="明确指定状态目录（默认读 XIAOLAN_BODY_DIR 或真身目录）")
     args = p.parse_args(argv)
     if args.cmd == "tick":
         cmd_tick(args)
@@ -470,6 +607,8 @@ def main(argv=None):
         cmd_sleep(args)
     elif args.cmd == "wake":
         cmd_wake(args)
+    elif args.cmd == "backfill-sleep":
+        return cmd_backfill_sleep(args)
     return 0
 
 

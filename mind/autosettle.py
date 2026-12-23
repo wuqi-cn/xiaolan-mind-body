@@ -21,6 +21,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -45,10 +46,16 @@ BOOT_DIR = Path(os.environ.get("XIAOLAN_AUTO_BOOT") or (MEM / "brain"))
 LOG_F = MIND_DIR / "autosettle_log.jsonl"
 SEEN_F = MIND_DIR / "autosettle_seen.json"
 GOODNIGHT_F = Path(os.environ.get("XIAOLAN_AUTO_GOODNIGHT") or (MEM / "last_goodnight.txt"))
+SLEEP_MD_F = MIND_DIR / "SLEEP.md"
+AUTO_SLEEP_LOCK_F = MIND_DIR / "sleep_auto.lock"
 
 AUTO_MEMORY_THRESHOLD = 0.90
 ACTION_THRESHOLD = 0.35
 MEMORY_MAX_CHARS = 180
+NIGHT_START_H = 21          # 夜间门控：21:00 起算
+NIGHT_END_H = 4             # 到 04:00 结束（00:00–04:00 算夜里，跨午夜）
+AUTO_SLEEP_MIN_HOURS = 8.0  # 距上次 SLEEP.md 修改不足 8 小时不自动巩固
+AUTO_SLEEP_LOCK_STALE_S = 30 * 60.0  # 锁超过 30 分钟视为上次进程异常残留
 
 # ---------------- 词表 ----------------
 # 多字词放前面，避免「水果」被「水」先截住
@@ -82,6 +89,23 @@ QUESTION_WORD_RE = re.compile(r"(要不要|想不想|好不好|行不行)")
 
 def clamp(x, a, b):
     return max(a, min(b, x))
+
+
+def now_dt():
+    """当前本地时间。测试可用 XIAOLAN_AUTOSETTLE_NOW="YYYY-MM-DD HH:MM:SS" 注入。"""
+    raw = (os.environ.get("XIAOLAN_AUTOSETTLE_NOW") or "").strip()
+    if raw:
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+            try:
+                return datetime.strptime(raw, fmt)
+            except Exception:
+                pass
+    return datetime.now()
+
+
+def in_night_window(dt):
+    """夜间门控：当地 21:00 ≤ 时刻，或时刻 < 04:00（跨午夜）。04:00 整不算夜里。"""
+    return dt.hour >= NIGHT_START_H or dt.hour < NIGHT_END_H
 
 
 def load_json(p, default=None):
@@ -220,6 +244,85 @@ def call_module(mod, argv):
     return rc, buf.getvalue().strip()
 
 
+def touch_last_interaction():
+    """每条主人发来的消息（非 dry-run）都刷新 mind 的 last_interaction，不触发情绪评估。"""
+    try:
+        import mind as mind_mod  # noqa
+        call_module(mind_mod, ["touch", "--quiet"])
+        return True
+    except Exception:
+        return False
+
+
+def maybe_auto_mind_sleep():
+    """确认真的进入夜间睡眠后调用：门控 ≥8h + 互斥锁，异步入子进程静默跑 mind.py sleep --quiet。
+    返回一个可审计的小字典；任何失败都只记在返回值里，不抛异常、不影响睡觉。"""
+    info = {"started": False, "reason": ""}
+    lock_acquired = False
+    try:
+        MIND_DIR.mkdir(parents=True, exist_ok=True)
+        now_wall = time.time()
+        if SLEEP_MD_F.exists():
+            age_h = (now_wall - SLEEP_MD_F.stat().st_mtime) / 3600.0
+            if age_h < AUTO_SLEEP_MIN_HOURS:
+                info["reason"] = "gate:last_sleep_md_%.2fh_ago" % age_h
+                return info
+        for _ in range(2):
+            try:
+                fd = os.open(str(AUTO_SLEEP_LOCK_F), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump({"pid": os.getpid(), "started": now_dt().strftime("%Y-%m-%d %H:%M:%S"), "trigger": "goodnight"}, fh, ensure_ascii=False)
+                lock_acquired = True
+                break
+            except FileExistsError:
+                try:
+                    if now_wall - AUTO_SLEEP_LOCK_F.stat().st_mtime > AUTO_SLEEP_LOCK_STALE_S:
+                        AUTO_SLEEP_LOCK_F.unlink()
+                        continue
+                except Exception:
+                    pass
+                break
+        if not lock_acquired:
+            info["reason"] = "locked"
+            return info
+        env = dict(os.environ)
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        kwargs = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
+                  "cwd": str(HERE), "env": env, "close_fds": True}
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--run-auto-sleep", "--lock", str(AUTO_SLEEP_LOCK_F)], **kwargs)
+        info["started"] = True
+        info["reason"] = "spawned"
+    except Exception as e:
+        info["reason"] = "error:%s" % str(e)[:120]
+        if lock_acquired:
+            try:
+                AUTO_SLEEP_LOCK_F.unlink()
+            except Exception:
+                pass
+    return info
+
+
+def run_auto_sleep_worker(lock_path):
+    """子进程入口：静默跑一次 mind.py sleep --quiet，结束后释放锁（不管成败）。"""
+    try:
+        env = dict(os.environ)
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        subprocess.run([sys.executable, str(HERE / "mind.py"), "sleep", "--quiet"], cwd=str(HERE), env=env,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+    except Exception:
+        pass
+    finally:
+        try:
+            Path(lock_path).unlink()
+        except Exception:
+            pass
+    return 0
+
+
 def apply_actions(actions, text_for_appraise, dry=False):
     """真正调用 body.py / mind.py。返回每个动作的结果列表。"""
     results = []
@@ -245,12 +348,21 @@ def apply_actions(actions, text_for_appraise, dry=False):
             elif do == "appraise":
                 rc, out = call_module(mind_mod, ["appraise", text_for_appraise, "--kind", a["kind"], "--intensity", str(a["intensity"])])
             elif do == "goodnight":
+                gn_now = now_dt()
+                if not in_night_window(gn_now):
+                    # 白天/傍晚玩笑式的“晚安”：只保留 appraise rest，不写旗标、不进入睡眠、绝不触发 sleep
+                    results.append({"do": "goodnight", "rc": 0, "skipped": "outside-night-window",
+                                    "at": gn_now.strftime("%Y-%m-%d %H:%M:%S"), "out": ""})
+                    continue
                 GOODNIGHT_F.parent.mkdir(parents=True, exist_ok=True)
-                GOODNIGHT_F.write_text(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
+                GOODNIGHT_F.write_text(gn_now.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
                 # 说完晚安就真的让身子睡下（桥接早上会按作息叫醒；醒来时也会把睡着的那段按睡着补算）
                 rc, out = call_module(body_mod, ["sleep"])
                 rc = 0
-                out = "goodnight flag written; " + out
+                auto = maybe_auto_mind_sleep()
+                results.append({"do": "goodnight", "rc": rc, "night": True, "auto_sleep": auto,
+                                "out": ("goodnight flag written; " + out)[:200]})
+                continue
             else:
                 continue
             results.append({"do": do, "rc": rc, "out": out[:200]})
@@ -322,6 +434,9 @@ def append_log(obj):
 def process(payload, dry=False):
     text = str(payload.get("text") or "")
     meta = {"session": payload.get("session"), "seq": payload.get("seq")}
+    # 每条主人发来的消息都刷新「上次跟主人说上话」——即使这句话没命中任何情绪评估或动作
+    if not dry:
+        touch_last_interaction()
     an = analyze(text)
     hits = an["hits"]
     actions = parse_actions(hits)
@@ -353,7 +468,11 @@ def process(payload, dry=False):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="autosettle.py")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--run-auto-sleep", action="store_true", help="内部用：静默跑一次 mind.py sleep --quiet 并释放锁")
+    p.add_argument("--lock", default="", help="内部用：自动巩固锁文件路径")
     args = p.parse_args(argv)
+    if args.run_auto_sleep:
+        return run_auto_sleep_worker(args.lock or str(AUTO_SLEEP_LOCK_F))
     raw = sys.stdin.read()
     try:
         payload = json.loads(raw) if raw.strip() else {}
