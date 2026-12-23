@@ -125,7 +125,7 @@ python mind/offline_tales.py --force    # 测试/演示：跳过时间门槛
 - [`docs/SOURCES.md`](docs/SOURCES.md)：与 AC_OS、Mastishk、Nezha、BoneAmanita、BioCortexAI、dr-soul 的对照——每个项目**原文实际说了什么**、可借鉴处、与我们的差异、许可提示；原文 README 副本放在 `docs/sources/`。
 - [`docs/medical-notes.zh.md`](docs/medical-notes.zh.md)：HPA 轴/皮质醇昼夜节律、褪黑素与睡眠、月经周期激素与体温、LIF 神经元模型、催产素与依恋等参考来源与**中文译文摘要**，并标明哪些参数只是我们的示意值（不是从论文里抄的剂量）。
 - [`docs/TESTING.md`](docs/TESTING.md)：**测试记录与参数地图**——跑了哪些命令、真实输出数值、没验证的局限，以及“想改情绪/激素/节律/神经元/触感……应该改哪个文件哪个符号”的对照表。
-- 我们的定位：**不声称全球首创**；别人做过的，我们尽量做一块有用的补充。也欢迎指出遗漏的先行工作或参数错误。
+- 我们的定位：认真记下别人做过的先行工作，自己尽量做一块有用的补充。也欢迎指出遗漏的先行工作或参数错误。
 
 ## 致谢
 
