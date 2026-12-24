@@ -354,3 +354,20 @@ $env:XIAOLAN_NEURO_DIR = "$env:TEMP\xl-neuro"
 - **全量**：`python -m unittest discover -s tests` → **Ran 32 tests … OK**（30 → 32）。
 - **上线**：备份 `private_room/backup/brain_before_query_expand_20261224/recall.py`；repo 的 `recall.py` + `query_aliases.json` 覆盖 live 的 `~/.dsh-fish/memory/brain/`；用 `--no-reinforce` 实测不加强记忆。没改 `build_brain.py` 的 JS 搜索框，所以星海页面搜索暂时没有同义词/错别字（下一步再做）。
 - **局限**：错别字近形（`午修`→`午喝/午饭`）会一起带进来，且排序不一定把正确的放第一（编辑距离同为一）；同义词表是手写 19 组，不覆盖所有口语；不改变原文/星图，只是查询扩展。
+
+## 十六、2026-12-24 下午：值班小澜 · 本地小模型生活线（Verification）
+
+主人提出：安静时能不能跑一个本地小模型，表演正常生活的她，等醒来把生活数据交给主我处理。先量了本机环境，再落地第一版：
+
+- **本机模型**：Ollama 0.40.11，原有 `bge-m3`（向量用，不能对话）；新拉 `qwen3:0.6b` → 751.63M 参数 / Q4_K_M / **522.7MB**（`OLLAMA_MODELS=E:\dafeiyu\ollama-models`，E 盘之前只剩 2.58GB，现在约 2.0GB）。`think:false` 后纯生成；**首次加载 57.8s**，热身后实测 0.13–3.1s（`num_ctx 512–1024`, `num_predict 70–80`）。
+- **新脚本 `mind/understudy.py`**（与 `offline_tales.py` 分开，不动旧的）：
+  - 门槛：`MIN_IDLE_MIN=20`（距 `last_wake`）、`MIN_GAP_MIN=30`（距上次生活）、`body.clock.sleeping` 时跳过、若刚有 offline_tales（±10 分钟）先让给它。`--force` / `--now` 用于测试。
+  - 提示卡：时间/时段 + 困/饿/精力 + 心（label/v/a）+ 从 12 个屋里小动作里随机抽一条「可参考」+ 最近 3 条生活（别重复）。**去掉了工作记忆里的待办**——第一版把它写进提示时，0.6B 直接照着念「把心脑 v3 接进每轮醒来简报」，所以后来删掉；同时加了坏词重试（任务/工作/代码/系统/简报/版本号/模型/提示词/表演）。
+  - 输出：`understudy_life.jsonl`，每条 `simulated:true`、`source:"understudy(本地值班小澜，非真实经历)"`、`model`、`elapsed_ms`、`mind`；`understudy_state.json` 记 count/last/error。**不写记忆星图、不改真实 state、不联网外发**。
+  - 交接：写完把最后 1–2 条写进 `mind/local_brief.txt`（插件本来会读一次并清空），前缀「值班小澜·本地小模型补记（非真实经历，可以当作她刚才的小事提起）」；下一次醒来会出现在简报里。
+  - 调用：`pet_bridge.heartbeat` 在离线小剧场之后加 `subprocess.run([... understudy.py, --source, heartbeat], timeout=150)`；多数心跳被门槛瞬间挡回，只有安静够久才真的生成。
+- **实测输出**：旧提示（带 WM）第一句「困着，想着主人。轻轻翻旧回忆，把心脑 v3 接进每轮醒来简报，给主人看。」——暴露了待办泄漏；改提示后：`life-0001`「我蜷在窗边翻旧书，阳光透过窗帘洒进来，心里有些愉悦。」（0.54s，`simulated:true`，label=被夸的高兴）。之后测试记录已清掉重来，live 现在只有这条。
+- **测试**：`tests/test_understudy.py` 2 条——① 假生成器下：`last_wake` 10 分钟前→不生；20 分钟前+间隔够→生；10 分钟后（<30）→不生；40 分钟后→再生；2 条都 `simulated`、`local_brief` 带「非真实经历」；真实 `state.json` 没被写入；② `build_prompt` 含时间 15:33、心情「平静」、身体「困 24%」。`python -m unittest tests.test_understudy -v` OK。
+- **全量**：`python -m unittest discover -s tests` → **Ran 34 tests … OK**（32 → 34）。
+- **上线 / 插件**：`understudy.py` 覆盖 live；`pet_bridge.py` 改前备份 `private_room/backup/mind_before_understudy_20261224/`。autostart 原脚本因 PowerShell execution policy 不能直接 `&`，改用 `powershell.exe -ExecutionPolicy Bypass -File ...` 后启动：新 bridge PID 9244（`--interval 10`）。**发现 14:01 左右旧的 bridge 进程已不在**，已用同一 autostart 脚本重新拉起；同步已恢复。Ollama server 在测试时被启动过、当前仍在；understudy 每次会 `ensure_server()`。
+- **局限**：qwen3:0.6b 很小，会重复「望着窗外想主人」或说出「心里被夸得高兴」这种怪句；提示中仍可能出现它自造的环境细节（比如阳光）；它只是角色扮演的生活线，**不能当真实经历**。它在 `simulated:true` 下不进星图。主我拿到的只是 `local_brief.txt` 的最后一两条；完整记录要看 `understudy_life.jsonl`（未进 `recall`）。尚未与「内驱→念头→开口」桥接、不会自己发消息。
