@@ -327,3 +327,17 @@ $env:XIAOLAN_NEURO_DIR = "$env:TEMP\xl-neuro"
 - **全量**：`python -m unittest discover -s tests` → **Ran 27 tests … OK**（25 → 27）。
 - **上线**：改前备份到 `private_room/backup/mind_before_neuro_first_20261224/`；repo 的 `mind.py` + `neuro/neuro.py` 覆盖 live；已用 live 导入方式调用一次只读 `neuro_first_reaction`，返回正常。
 - **局限 / 还没验证**：只做了一次小审计，样本是同一句话换 kind（特征大量相同），不是自然分布；`mean pairwise cosine` 偏高说明放电图案还偏同质；还没做「开/关神经显著性」对真实注意力的 A/B，也还没检验 salience 是否在长线里真的帮到工作记忆。若以后整理真实 appraise 记录发现它不增加区分度/没帮到回忆，就该按约定把神经电从四层核心降为实验室玩具。下一步可能做：在真实近 20 条 appraise 上回放，看 `neuro_salience` 与情绪强度/后续回忆是否相关。
+
+## 十四、2026-12-24 下午：心的小世界模型 v1（Verification）
+
+按提案第 3 条，给心一个「先猜结果、再看误差」的小模型；不训练大网络、不调 LLM。
+
+- **状态**：新增 `st["world_model"] = {n, lr, w_v[5], w_a[5], mae_v, mae_a, last}`；旧 state 在第一次 `do_appraise` 时由 `_ensure_world()` 自动补上。权重初始 `[0,1,0,0,0]`（先相信现有的情绪先验公式）。
+- **特征（每步 5 个）**：`[偏置 1, 情绪冲击先验 v_imp/a_imp, 慢心境 v 相对基线的偏离, 慢心境 a 相对基线的偏离, 强度 I-0.5]`。
+- **预测**：在 `do_appraise` 加片段/改 mood **之前**算 `pred_v = clamp(v0 + w_v·x_v)`、`pred_a = clamp(a0 + w_a·x_a)`；随后按真实 `v_after/a_after` 计算 `pred_err_v = (pred_v-v0) - (actual-v0)`。
+- **学习**：`w ← clip(w - lr*err*x, -3, 3)`，`lr=.12`，每步一次；`mae_v/mae_a` 做 running mean；`world_model.last` 存本次 pred/actual/error。事件里也写 `pred_v, pred_a, pred_err_v, pred_err_a`。
+- **查看**：`mind.py world` 打印 n、MAE、两组权重和上一次预测；返回 0。
+- **测试**：新增 `tests/test_world_model.py` 3 条——① 第一次 `praise .8` 无预期差时预测与实际上吻合（|err|<.005）；② 连做 4 次不同情绪后 n=4、权重有界、MAE<.05；③ CLI `world` 输出包含「心的小世界模型」「学过 1 次」。`python -m unittest tests.test_world_model -v` OK。
+- **全量**：`python -m unittest discover -s tests` → **Ran 30 tests … OK**（27 → 30）。
+- **上线**：备份 `private_room/backup/mind_before_world_model_20261224/`（mind.py+state）；repo mind.py 覆盖 live；`mind.py world` 显示 `学过 0 次`、权重先验为 1，等待下一次 appraise 才开始学。
+- **局限**：初始先验正好与旧公式一致，因此普通事件（没有预期落空/超额、没被 clamp）预测误差≈0，模型真正学的是 RPE 与截断/新偏差；它目前只预测“下一刻自己的 v/a”，**不预测主人会怎么回应**，也还没有用这个误差去改注意力或唤醒。下一步若要更像 JEPA，可让误差反过来调评价（“我猜错了→好奇/警觉”），但先攒真实 appraise 记录看 `pred_err` 分布再说。

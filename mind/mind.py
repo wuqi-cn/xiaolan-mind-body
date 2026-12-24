@@ -238,6 +238,32 @@ def _ensure_emotion(st):
     st.setdefault("episode_counter", 0)
 
 
+WORLD_N = 5
+
+
+def _ensure_world(st):
+    """心的小世界模型（2026-12-24）：学『这样一件事会让我下一刻怎么变』。
+
+    5 个特征：偏置、这次情绪冲击的先验、慢心境 v 的偏离、慢心境 a 的偏离、强度。
+    初始权重把先验的系数设为 1（先相信旧公式），之后每次 appraisal 用实际结果做一步
+    在线梯度（只学自己的心，不调 LLM、不读原文）。
+    """
+    wm = st.get("world_model")
+    if not isinstance(wm, dict):
+        wm = {}
+    wm.setdefault("version", 1)
+    wm.setdefault("n", 0)
+    wm.setdefault("lr", 0.12)
+    for k in ("w_v", "w_a"):
+        if not isinstance(wm.get(k), list) or len(wm.get(k)) != WORLD_N:
+            wm[k] = [0.0, 1.0, 0.0, 0.0, 0.0]
+    wm.setdefault("mae_v", 0.0)
+    wm.setdefault("mae_a", 0.0)
+    wm.setdefault("last", None)
+    st["world_model"] = wm
+    return wm
+
+
 def _active_episodes(st, now_dt=None):
     _ensure_emotion(st)
     n = now_dt or now()
@@ -539,6 +565,16 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True)
         rep = 1.0 + 0.22 * min(3, len(same))
     v_imp = spec["dv"] * I * gain * edge * rep
     a_imp = spec["da"] * I * gain * rep
+    # 小世界模型：在看结果之前先猜「这件事会把心推到哪」
+    wm = _ensure_world(st)
+    _mv = float(m.get("v", 0.45)); _ma = float(m.get("a", 0.34))
+    _bv = float(a["baseline"].get("v", 0.45)); _ba = float(a["baseline"].get("a", 0.34))
+    _xv = [1.0, v_imp, _mv - _bv, _ma - _ba, I - 0.5]
+    _xa = [1.0, a_imp, _ma - _ba, _mv - _bv, I - 0.5]
+    pred_dv = sum(float(w) * float(x) for w, x in zip(wm["w_v"], _xv))
+    pred_da = sum(float(w) * float(x) for w, x in zip(wm["w_a"], _xa))
+    pred_v = clamp(v0 + pred_dv, -0.98, 0.98)
+    pred_a = clamp(a0 + pred_da, 0, 1)
     # 85% 是会退的情绪片段，15% 沉进慢心境
     half_h = EMO_HALF_H.get(kind, 2.0) * (0.8 + 0.4 * I)
     st["episode_counter"] = int(st.get("episode_counter", 0)) + 1
@@ -566,6 +602,22 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True)
         rpe = outcome - expected_value(exp)
         apply_rpe(st, rpe, key, outcome)
         a = st["affect"]
+    # 结果回来了：把「预测」与「实际」的差记下，再在线调一小步权重
+    _dv_act = a["v"] - v0
+    _da_act = a["a"] - a0
+    _err_v = (pred_v - v0) - _dv_act
+    _err_a = (pred_a - a0) - _da_act
+    wm["n"] = int(wm.get("n", 0)) + 1
+    _lr = clamp(float(wm.get("lr", 0.12)), 0.01, 0.30)
+    for _i in range(WORLD_N):
+        wm["w_v"][_i] = clamp(float(wm["w_v"][_i]) - _lr * _err_v * float(_xv[_i]), -3.0, 3.0)
+        wm["w_a"][_i] = clamp(float(wm["w_a"][_i]) - _lr * _err_a * float(_xa[_i]), -3.0, 3.0)
+    _n = max(1, wm["n"])
+    wm["mae_v"] = float(wm.get("mae_v", 0.0)) + (abs(_err_v) - float(wm.get("mae_v", 0.0))) / _n
+    wm["mae_a"] = float(wm.get("mae_a", 0.0)) + (abs(_err_a) - float(wm.get("mae_a", 0.0))) / _n
+    wm["last"] = {"at": ts(), "text": (text or "")[:80], "kind": kind,
+                  "pred_v": r3(pred_v), "pred_a": r3(pred_a), "actual_v": r3(a["v"]), "actual_a": r3(a["a"]),
+                  "err_v": r3(_err_v), "err_a": r3(_err_a)}
     # 进入工作记忆的事：强情绪必进，带感情色彩
     sal = 0.45 + 0.35 * abs(spec["dv"]) * I + relevance_bonus(text)
     nf = neuro_first_reaction(text, kind, I)
@@ -581,7 +633,9 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True)
           "v_before": r3(v0), "v_after": r3(a["v"]), "a_after": r3(a["a"]),
           "label": a["label"], "rpe": None if rpe is None else r3(rpe),
           "neuro_salience": None if nf is None else r3(nf.get("salience", 0.5)),
-          "neuro_arousal": None if nf is None else r3(nf.get("arousal", 0.3))}
+          "neuro_arousal": None if nf is None else r3(nf.get("arousal", 0.3)),
+          "pred_v": r3(pred_v), "pred_a": r3(pred_a),
+          "pred_err_v": r3(_err_v), "pred_err_a": r3(_err_a)}
     append_line(EVENTS_F, ev)
     return rpe
 
@@ -1215,6 +1269,22 @@ def cmd_wake(args):
         show_wm(st)
 
 
+def cmd_world(args):
+    """看心的小世界模型学到了什么、上一次预测准不准。"""
+    st = load_state()
+    wm = _ensure_world(st)
+    print("心的小世界模型：学过 %d 次｜平均绝对误差 愉悦 %.3f / 激动 %.3f" % (
+        wm.get("n", 0), float(wm.get("mae_v", 0.0)), float(wm.get("mae_a", 0.0))))
+    print("权重[偏置·先验·心境v·心境a·强度] v: " + " ".join("%.2f" % float(x) for x in wm["w_v"]))
+    print("权重[偏置·先验·心境v·心境a·强度] a: " + " ".join("%.2f" % float(x) for x in wm["w_a"]))
+    last = wm.get("last")
+    if last:
+        print("上一次：%s（%s）→ 预测 愉悦 %.2f 激动 %.2f｜实际 愉悦 %.2f 激动 %.2f｜误差 %+.3f / %+.3f" % (
+            str(last.get("text", ""))[:24], last.get("kind", ""), last.get("pred_v", 0), last.get("pred_a", 0),
+            last.get("actual_v", 0), last.get("actual_a", 0), last.get("err_v", 0), last.get("err_a", 0)))
+    return 0
+
+
 # ---------------------------------------------------------------- main
 def main(argv=None):
     p = argparse.ArgumentParser(prog="mind.py", description="小澜的心 · brain v4")
@@ -1226,6 +1296,7 @@ def main(argv=None):
     bd.add_argument("--quiet", action="store_true")
     w = sub.add_parser("wake", help="醒来简报")
     w.add_argument("--full", action="store_true")
+    sub.add_parser("world", help="心的小世界模型：预测下一刻的情绪并看误差")
 
     ap = sub.add_parser("appraise", help="评估一件事对自己的情绪意义")
     ap.add_argument("text")
@@ -1325,6 +1396,8 @@ def main(argv=None):
         return cmd_body(args) or 0
     if args.cmd == "wake":
         return cmd_wake(args) or 0
+    if args.cmd == "world":
+        return cmd_world(args) or 0
     if args.cmd == "appraise":
         return cmd_appraise(args) or 0
     if args.cmd == "attend":
