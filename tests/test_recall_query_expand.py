@@ -37,20 +37,23 @@ class RecallQueryExpandTests(unittest.TestCase):
         self.assertTrue(any("开心→高兴" in x for x in d["notes"]))
 
     def test_typo_fallback_finds_neighbor_and_no_expand_does_not(self):
+        # 用一份合成的小索引来测「错别字兜底」本身：不依赖真实记忆里有没有出现过这个词
+        # （2026-12-24 下午，真实记忆里已经写了「午修」这个例子，不能再拿它当“索引里没有”的错字）。
         code = (
             "import sys, json\n"
             "sys.path.insert(0, r'%s')\n"
             "import recall\n"
-            "kw = recall.G.get('keyword_index') or {}\n"
+            "kw = {'午休': [0, 2, 3], '午睡': [1], '午饭': [4], '主': [5]}\n"
             "out = dict(recall.expand_tokens([('午修', 2.4)], kw))\n"
-            "a, _ = recall.search('午修', top=5, reinforce=False)\n"
-            "b, _ = recall.search('午修', top=5, reinforce=False, expand=False)\n"
-            "print(json.dumps({'has_wuxiu': '午休' in out, 'n_expand': len(a), 'n_noexpand': len(b), 'notes': recall._LAST_EXPANSIONS[:8]}, ensure_ascii=False))\n"
+            "notes = recall._LAST_EXPANSIONS[:8]\n"
+            "out_no = dict(recall.expand_tokens([('午修', 2.4)], kw, expand=False))\n"
+            "print(json.dumps({'has_wuxiu': '午休' in out, 'w': out.get('午休'), 'no': out_no, 'notes': notes}, ensure_ascii=False))\n"
         ) % str(BRAIN)
         d = self._run(code)
         self.assertTrue(d["has_wuxiu"], "错别字「午修」应能找到「午休」候选")
-        self.assertGreater(d["n_expand"], 0)
-        self.assertEqual(d["n_noexpand"], 0)
+        self.assertAlmostEqual(d["w"], 2.4 * 0.35, places=3)
+        self.assertNotIn("午休", d["no"], "关掉 expand 就不该有兜底候选")
+        self.assertTrue(any("午修→午休" in x for x in d["notes"]))
 
 
 if __name__ == "__main__":

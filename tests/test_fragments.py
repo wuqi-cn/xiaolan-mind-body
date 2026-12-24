@@ -55,7 +55,8 @@ class FragmentBuildAndRecallTests(unittest.TestCase):
         self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
         for d in ("brain", ".dsh/memories/daily", ".dsh-fish/memory"):
             (tmp / d).mkdir(parents=True, exist_ok=True)
-        for name in ("build_brain.py", "recall.py", "engine.py", "fragments.py", "reflect.py"):
+        for name in ("build_brain.py", "recall.py", "engine.py", "fragments.py", "reflect.py",
+                     "activation.js", "query_aliases.json"):
             shutil.copy2(BRAIN / name, tmp / "brain" / name)
         (tmp / ".dsh/memories/daily/2026-12-24.md").write_text(
             "[10:00] [outing-pocket] 主人说今天小澜休息得很好，小澜很开心。\n"

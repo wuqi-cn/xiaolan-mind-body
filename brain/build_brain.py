@@ -500,6 +500,23 @@ graph = {
     "colors": {"schema": SCHEMA_COLOR},
     "nodes": nodes, "edges": edges,
 }
+# ---------- 8.5) 唤起轨迹要用的只读数据（同义词表 / feedback 净分 / 共现） ----------
+# 都是现成的：不改记忆原文，也不写 state；星图只在本地用它们算「为什么想起它」。
+try:
+    graph["aliases"] = json.loads((OUT / "query_aliases.json").read_text(encoding="utf-8")).get("groups", [])
+except Exception:
+    graph["aliases"] = []
+_fb = {}
+try:
+    for _line in (OUT / "feedback.jsonl").read_text(encoding="utf-8").splitlines():
+        if _line.strip():
+            _r = json.loads(_line)
+            _id = str(_r.get("id", ""))
+            _fb[_id] = _fb.get(_id, 0) + int(_r.get("verdict", 1))
+except Exception:
+    pass
+graph["feedback"] = _fb
+graph["co_recall"] = dict(state.get("co_recall") or {})
 (OUT / "graph.json").write_text(json.dumps(graph, ensure_ascii=False, indent=1), encoding="utf-8")
 
 HTML = r"""<!DOCTYPE html>
@@ -548,17 +565,26 @@ HTML = r"""<!DOCTYPE html>
   #results .it b{font-weight:600;color:#e0f2fe;}
   #results .it small{display:block;color:#6e9ab3;font-size:10.5px;}
   #results .none{color:#7ea9c4;padding:4px 6px;}
+  #results .why{display:inline-block;margin-left:6px;padding:0 6px;border-radius:8px;font-size:10px;font-weight:700;color:#031018;vertical-align:1px;}
+  #results .why.seed{background:#ffe08a;}
+  #results .why.a1{background:#7dd3fc;}
+  #results .why.a2{background:#c4b5fd;}
+  #results .tr-hint{margin:0 2px 6px;font-size:11px;color:#7ea9c4;line-height:1.7;}
+  #results .tr-exp{margin:0 2px 6px;font-size:10.5px;color:#6e9ab3;word-break:break-all;}
+  #results .tr-sec{margin:6px 2px 3px;font-size:11px;font-weight:600;color:#ffe9a8;letter-spacing:.5px;}
+  #results .tr-sep{margin:9px 2px 3px;font-size:11px;font-weight:600;color:#9fd8ef;border-top:1px solid #123a55;padding-top:7px;}
   #tooltip{position:fixed;pointer-events:none;display:none;max-width:300px;background:rgba(3,12,22,.95);
     border:1px solid #1e4a66;border-radius:8px;padding:6px 10px;font-size:12px;color:#dbeafe;z-index:9;}
 </style></head><body>
 <canvas id="cv"></canvas>
 <div id="title"><h1>小澜 · 记忆星图</h1><p id="sub"></p></div>
-<div id="search"><input id="q" placeholder="搜一搜：深海信号 / 主人 / 名分 / 记忆 …" autocomplete="off"></div>
+<div id="search"><input id="q" placeholder="问一问：深海信号 / 主人 / 名分 …（看记忆怎么被唤起）" autocomplete="off"></div>
 <div id="modes"><button id="mode-sea" class="on" onclick="setMode('sea')">星海</button><button id="mode-cloud" onclick="setMode('cloud')">星云</button></div>
 <div id="legend"></div>
-<div id="hint">星海：点星岛放大 · 滚轮缩放 · 拖动平移 · 点星点看记忆 · Esc 取消选中</div>
+<div id="hint">星海：点星岛放大 · 滚轮缩放 · 拖动平移 · 点星点看记忆 · Esc 取消选中 · 打字提问看「唤起轨迹」</div>
 <div id="panel"></div><div id="results"></div><div id="tooltip"></div>
 <script id="data" type="application/json">__DATA__</script>
+<script>__ACT__</script>
 <script>
 const G = JSON.parse(document.getElementById('data').textContent);
 const byId = {}; G.nodes.forEach(n => byId[n.id] = n);
@@ -570,6 +596,7 @@ const shards = G.shards || [];
 const shardById = {}; shards.forEach(s => shardById[s.id] = s);
 const MEM_NODES = G.nodes.filter(n => n.kind === 'memory');
 const KW = G.keyword_index || {};
+const ACT = Activation.makeEngine(G);
 let mode = 'sea';
 const resultsEl = document.getElementById('results');
 
@@ -579,7 +606,7 @@ function renderLegend() {
   let lg = '';
   G.categories.forEach(c => { lg += `<span style="color:${c.color}"><i style="background:${c.color}"></i>${c.label} ${c.count}</span>`; });
   if (mode === 'sea') {
-    lg += `<div style="margin-top:4px;color:#7ea9c4;font-size:11px">星海 = 每个大块再切成小星片（按周/日，每片 ≤40 条）· 点星岛放大 · 点星点看原文与碎片 · 搜索走关键字索引</div>`;
+    lg += `<div style="margin-top:4px;color:#7ea9c4;font-size:11px">星海 = 每个大块再切成小星片（按周/日，每片 ≤40 条）· 点星岛放大 · 点星点看原文与碎片 · 打字提问看「唤起轨迹」：金=直中 · 青=一步联想 · 紫=两步联想</div>`;
   } else {
     lg += `<span style="color:#ffe9a8"><i style="background:#ffe9a8"></i>主题枢纽</span>`;
     lg += `<span style="color:#f9a8d4"><i style="background:#f9a8d4"></i>归拢·概念</span>`;
@@ -616,8 +643,8 @@ function setMode(m) {
   document.getElementById('mode-sea').classList.toggle('on', m === 'sea');
   document.getElementById('mode-cloud').classList.toggle('on', m === 'cloud');
   document.getElementById('hint').textContent = m === 'sea'
-    ? '星海：点星岛放大 · 滚轮缩放 · 拖动平移 · 点星点看记忆 · 双击空白回全景 · Esc 取消选中'
-    : '星云：滚轮缩放 · 拖动平移 · 点星点看记忆 · Esc 取消选中';
+    ? '星海：点星岛放大 · 滚轮缩放 · 拖动平移 · 点星点看记忆 · 双击空白回全景 · Esc 取消选中 · 打字提问看「唤起轨迹」'
+    : '星云：滚轮缩放 · 拖动平移 · 点星点看记忆 · Esc 取消选中 · 打字提问看「唤起轨迹」';
   renderLegend();
   hover = null; hoverShard = null;
   fit(); draw();
@@ -639,62 +666,51 @@ function idxTokens(s) {
   for (const w of as) out.push(w);
   return out;
 }
+// 唤起轨迹：打字提问 → ACT.activate() 直接命中「引子」，再沿相似 / 同团 / 同主题 / 共现的边
+// 扩散两步（和 recall.py 同一套规则）。金 = 直中，青 = 一步联想，紫 = 两步联想。
+let trace = null, actAt = 0;
 function searchNode() {
   qtext = document.getElementById('q').value.trim();
   matchOrder = [];
   matchRank = new Map();
-  if (!qtext) { matches = null; renderResults(); draw(); return; }
-  const q = qtext.toLowerCase();
-  const N = Math.max(1, MEM_NODES.length);
-  const score = new Map();
-  for (const t of Array.from(new Set(idxTokens(q)))) {
-    const post = KW[t];
-    if (!post) continue;
-    const idf = Math.log(1 + N / post.length);
-    for (const i of post) score.set(i, (score.get(i) || 0) + idf);
-  }
-  const terms = Array.from(new Set(q.split(/\s+/).filter(Boolean)));
-  const termHit = new Map();
-  MEM_NODES.forEach((n, i) => {
-    const tx = (n.text || '').toLowerCase(), lb = (n.label || '').toLowerCase();
-    if (tx.includes(q) || lb.includes(q)) score.set(i, (score.get(i) || 0) + 3.0 + (lb.includes(q) ? 1.5 : 0));
-    if (terms.length > 1) {
-      let th = 0;
-      for (const term of terms) {
-        const inT = tx.includes(term), inL = lb.includes(term);
-        if (inT || inL) th++;
-        if (inT) score.set(i, (score.get(i) || 0) + 4.0);
-        if (inL) score.set(i, (score.get(i) || 0) + 1.5);
-      }
-      if (th > 0) termHit.set(i, th);
-    }
-  });
-  let entries = Array.from(score.entries()).sort((a, b) => b[1] - a[1]);
-  if (terms.length > 1) {
-    // 多个关键字时，优先只显示“每个词都中了”的记忆；一个都没有才退回按命中数排。
-    const all = entries.filter(([i]) => (termHit.get(i) || 0) === terms.length);
-    if (all.length) entries = all;
-  }
-  matches = new Set();
-  entries.forEach(([i]) => {
-    const n = MEM_NODES[i]; if (n) { matches.add(n.id); matchOrder.push(n.id); }
-  });
+  if (!qtext) { trace = null; matches = null; renderResults(); draw(); return; }
+  trace = ACT.activate(qtext, 80);
+  actAt = performance.now();
+  // 左侧列：直接命中的引子（前 12）+ 顺着联想线牵出来的（前 8）；都是真实排名里的条目。
+  trace.show = trace.results.filter(r => r.direct).slice(0, 12).concat(trace.results.filter(r => !r.direct).slice(0, 8));
+  trace.showEdges = trace.show.filter(r => !r.direct && r.via).map(r => ({ s: r.via.id, t: r.id, amt: r.via.amt, step: r.via.step }));
+  matches = new Set(trace.show.map(r => r.id));
+  matchOrder = trace.show.map(r => r.id);
   matchOrder.forEach((mid, rank) => matchRank.set(mid, rank));
   renderResults();
   draw();
 }
 function renderResults() {
-  if (!qtext) { resultsEl.style.display = 'none'; return; }
   const panel = document.getElementById('panel');
-  if (!matches || !matchOrder.length) {
-    resultsEl.innerHTML = `<h4>关键字检索</h4><div class="none">没有找到跟「${esc(qtext)}」有关的记忆——换个词试试。</div>`;
+  if (!qtext) { resultsEl.style.display = 'none'; return; }
+  if (!trace || !trace.show.length) {
+    resultsEl.innerHTML = `<h4>被唤起的记忆</h4><div class="none">没有想起跟「${esc(qtext)}」有关的事——换个说法试试。</div>`;
     resultsEl.style.display = 'block'; panel.style.display = 'none'; return;
   }
-  const top = matchOrder.slice(0, 14).map((id, i) => {
-    const n = byId[id];
-    return `<div class="it" data-mid="${esc(id)}"><b>${i + 1}. ${esc(n.label)}</b><small>${esc(catLabel[n.track] || n.track)} · ${esc(n.date || '无日期')}</small></div>`;
-  }).join('');
-  resultsEl.innerHTML = `<h4>关键字检索 · 命中 ${matches.size} 条（显示前 ${Math.min(14, matchOrder.length)}）</h4>${top}`;
+  const tr = trace;
+  const seedsL = tr.show.filter(r => r.direct), assocL = tr.show.filter(r => !r.direct);
+  const item = (r, i) => {
+    const n = byId[r.id]; if (!n) return '';
+    let why = '', detail = '';
+    if (r.direct) {
+      why = `<span class="why seed">直中</span>`;
+      const hs = r.hits.slice().sort((a, b) => (b.n - a.n) || (b.t.length - a.t.length)).slice(0, 3);
+      detail = hs.length ? ' · 命中 ' + hs.map(h => '「' + esc(h.t) + '」×' + h.n).join(' ') : '';
+    } else if (r.via) {
+      why = `<span class="why ${r.via.step === 1 ? 'a1' : 'a2'}">${r.via.step === 1 ? '一步联想' : '两步联想'}</span>`;
+      detail = ' · 经由「' + esc(r.via.label) + '」';
+    }
+    return `<div class="it" data-mid="${esc(r.id)}"><b>${i + 1}. ${esc(n.label)}</b>${why}<small>${esc(catLabel[n.track] || n.track)} · ${esc(n.date || '无日期')} · 相关 ${r.score.toFixed(2)}${detail}${r.fb ? ' · 反馈 ' + (r.fb > 0 ? '+' : '') + r.fb : ''}</small></div>`;
+  };
+  const seedHtml = seedsL.map(item).join('');
+  const assocHtml = assocL.length ? `<div class="tr-sep">顺着联想线牵出来的</div>${assocL.map((r, i) => item(r, seedsL.length + i)).join('')}` : '';
+  const exp = tr.expansions && tr.expansions.length ? `<div class="tr-exp">同义/近似：${tr.expansions.slice(0, 6).map(esc).join('、')}</div>` : '';
+  resultsEl.innerHTML = `<h4>被唤起的记忆 · 「${esc(qtext)}」</h4><div class="tr-hint"><span style="color:#ffe08a">●</span> 直中 ${tr.seeds} 条（引子，列前 ${seedsL.length}）　<span style="color:#7dd3fc">●</span> 一步联想　<span style="color:#c4b5fd">●</span> 两步联想<br>共唤起 ${tr.total} 条 · 顺着相似 / 同团 / 同主题 / 共现的线亮起来</div>${exp}<div class="tr-sec">✦ 直接想起的（引子）</div>${seedHtml}${assocHtml}`;
   resultsEl.style.display = 'block'; panel.style.display = 'none';
 }
 resultsEl.addEventListener('click', e => {
@@ -705,6 +721,7 @@ resultsEl.addEventListener('click', e => {
 document.getElementById('q').addEventListener('input', searchNode);
 document.getElementById('q').addEventListener('keydown', e => {
   if (e.key === 'Enter' && matchOrder.length) {
+    try { history.replaceState(null, '', '#q=' + encodeURIComponent(qtext)); } catch (err) {}
     const first = byId[matchOrder[0]];
     if (first) { selected = first; showPanel(first); draw(); }
   }
@@ -771,7 +788,7 @@ function drawCloud(time) {
     ctx.restore();
     const schemaLab = n.kind === 'schema' && (isHot || view.k > 1.45);
     const topMatch = matches && matches.has(n.id) && qtext && (matchRank.get(n.id) || 0) < 3;
-    if (n.kind === 'category' || n.kind === 'term' || schemaLab || isHot || topMatch) {
+    if (n.kind === 'category' || n.kind === 'term' || schemaLab || isHot) {
       ctx.font = n.kind === 'category' ? '600 14px "Microsoft YaHei",sans-serif' : (n.kind === 'schema' ? '11px "Microsoft YaHei",sans-serif' : '12px "Microsoft YaHei",sans-serif');
       ctx.fillStyle = n.kind === 'category' ? col : n.kind === 'term' ? '#ffe9a8' : n.kind === 'schema' ? '#f9a8d4' : '#e0f2fe';
       const tx = x, ty = n.kind === 'category' ? y + r + 17 : y - r - 7;
@@ -785,9 +802,10 @@ function drawCloud(time) {
     const hp = w2s(selected.x, selected.y);
     drawFragHalo(selected, hp[0], hp[1]);
   }
-  if (matches) {
+  drawTrace();
+  if (trace) {
     ctx.font = '13px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'right'; ctx.fillStyle = '#9fd8ef';
-    ctx.fillText(`命中 ${matches.size} 条`, W - 20, H - 36);
+    ctx.fillText(`唤起 ${trace.total} 条 · 直中 ${trace.seeds} · 联想 ${trace.total - trace.seeds}`, W - 20, H - 36);
   }
 }
 
@@ -897,14 +915,88 @@ function drawSea(time) {
     const hp = w2s(selected.sx == null ? selected.x : selected.sx, selected.sy == null ? selected.y : selected.sy);
     drawFragHalo(selected, hp[0], hp[1]);
   }
-  if (matches) {
+  drawTrace();
+  if (trace) {
     let shHit = 0;
     shards.forEach(sh => { if (sh.members && sh.members.some(id => matches.has(id))) shHit++; });
     ctx.font = '13px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'right'; ctx.fillStyle = '#9fd8ef';
-    ctx.fillText(`命中 ${matches.size} 条 · ${shHit} 个星片`, W - 20, H - 36);
+    ctx.fillText(`唤起 ${trace.total} 条 · 直中 ${trace.seeds} · 联想 ${trace.total - trace.seeds} · ${shHit} 个星片`, W - 20, H - 36);
   }
 }
 
+function nodePos(n) {
+  return mode === 'sea' ? w2s(n.sx == null ? n.x : n.sx, n.sy == null ? n.y : n.sy) : w2s(n.x, n.y);
+}
+function traceColor(r) {
+  return r.direct ? '#ffe08a' : (r.via && r.via.step === 1 ? '#7dd3fc' : '#c4b5fd');
+}
+// 唤起轨迹：引子先亮，光沿着联想边一颗颗传过去；只是把这次想起的来路画出来，不改任何记忆。
+function drawTrace() {
+  if (!trace || !trace.show || !trace.show.length) return;
+  const t = (performance.now() - actAt) / 1000;
+  if (t < 0) return;
+  // 来路：从「经由」到被唤起的记忆，一条条点亮；光点沿边缓缓滑过去。
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  trace.showEdges.forEach((e, ei) => {
+    const a = byId[e.s], b = byId[e.t]; if (!a || !b) return;
+    const [ax, ay] = nodePos(a), [bx, by] = nodePos(b);
+    const col = e.step === 1 ? '#7dd3fc' : '#c4b5fd';
+    const start = 0.12 + (e.step - 1) * 0.42;
+    const grow = Math.max(0, Math.min(1, (t - start) / 0.65));
+    if (grow <= 0) return;
+    const ex = ax + (bx - ax) * grow, ey = ay + (by - ay) * grow;
+    ctx.strokeStyle = hexA(col, 0.30);
+    ctx.lineWidth = Math.max(0.8, Math.min(2.6, 0.9 + e.amt * 4));
+    ctx.shadowColor = col; ctx.shadowBlur = 12;
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ex, ey); ctx.stroke();
+    if (grow >= 1) {
+      const ph = (t * 0.55 + ei * 0.137) % 1;
+      const sx = ax + (bx - ax) * ph, sy = ay + (by - ay) * ph;
+      ctx.fillStyle = '#ffffff'; ctx.shadowColor = col; ctx.shadowBlur = 14;
+      ctx.beginPath(); ctx.arc(sx, sy, 2.1, 0, 6.283); ctx.fill();
+    }
+  });
+  ctx.restore();
+  // 被唤起的星：一圈扩散的光环 + 轻轻呼吸的光晕；引子金色，一步青，两步紫。
+  const placedLabels = [];
+  trace.show.forEach((r, i) => {
+    const n = byId[r.id]; if (!n) return;
+    const [x, y] = nodePos(n);
+    if (x < -70 || x > W + 70 || y < -70 || y > H + 70) return;
+    const col = traceColor(r);
+    const delay = r.direct ? 0 : (r.via && r.via.step === 1 ? 0.28 : 0.62);
+    const p = Math.max(0, Math.min(1, (t - delay) / 0.9));
+    if (p <= 0) return;
+    const ease = 1 - Math.pow(1 - p, 3);
+    const baseR = mode === 'sea' ? Math.min(9, Math.max(2.6, (n.size || 2.5) * view.k * 0.9)) : Math.max(2.4, (n.size || 2.5) * view.k);
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    if (p < 1) {
+      ctx.strokeStyle = hexA(col, 0.85 * (1 - p) + 0.1);
+      ctx.lineWidth = 1.8;
+      ctx.shadowColor = col; ctx.shadowBlur = 12;
+      ctx.beginPath(); ctx.arc(x, y, baseR + ease * 30, 0, 6.283); ctx.stroke();
+    }
+    const br = 0.5 + 0.5 * Math.sin(t * 2.0 + i * 0.55);
+    const rad = baseR + 15 + 6 * br;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, hexA(col, (r.direct ? 0.40 : 0.24) * (0.7 + 0.3 * p)));
+    g.addColorStop(1, hexA(col, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.283); ctx.fill();
+    ctx.restore();
+    if (i < 3) {
+      ctx.font = '600 12px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'center';
+      const lab = n.label && n.label.length > 22 ? n.label.slice(0, 21) + '…' : (n.label || '');
+      const ly = y - baseR - 10 - 4 * br;
+      const clash = placedLabels.some(p => Math.abs(p.x - x) < 150 && Math.abs(p.y - ly) < 20);
+      if (!clash) {
+        placedLabels.push({ x: x, y: ly });
+        ctx.fillStyle = r.direct ? '#fff3c4' : '#e6f2ff';
+        ctx.shadowColor = '#000'; ctx.shadowBlur = 6;
+        ctx.fillText(lab, x, ly); ctx.shadowBlur = 0;
+      }
+    }
+  });
+}
 function draw(time) {
   if (mode === 'sea') drawSea(time); else drawCloud(time);
 }
@@ -1042,8 +1134,14 @@ cv.addEventListener('wheel', e => {
 window.addEventListener('keydown', e => { if (e.key === 'Escape') { selected = null; showPanel(null); draw(); } });
 function tick(t) { draw(t); requestAnimationFrame(tick); }
 resize(); setMode('sea'); requestAnimationFrame(tick);
+try {   // 链接带 #q=关键词 时直接唤起一次，方便收藏 / 分享
+  const hm = location.hash.match(/^#q=(.+)$/);
+  if (hm) { document.getElementById('q').value = decodeURIComponent(hm[1]); searchNode(); }
+} catch (err) {}
 </script></body></html>"""
-html = HTML.replace("__DATA__", json.dumps(graph, ensure_ascii=False).replace("</", "<\\/"))
+ACT_JS = (OUT / "activation.js").read_text(encoding="utf-8")
+html = (HTML.replace("__DATA__", json.dumps(graph, ensure_ascii=False).replace("</", "<\\/"))
+            .replace("__ACT__", ACT_JS))
 (OUT / "index.html").write_text(html, encoding="utf-8")
 
 # ---------- 9) 文字版说明 ----------
@@ -1067,6 +1165,7 @@ lines.append("")
 lines.append("## 怎么用")
 lines.append("- 看图：双击 `index.html`。默认是「星海」：每个大块再分成小星片（周/日，太大的再均分）；点星岛放大，点星点看全文与出处，双击空白回全景。右上角切到「星云」是原来的类别/主题枢纽、归拢概念与相似边视图。")
 lines.append("- 搜记忆：顶部搜索框与 `recall.py` 都先查关键字倒排索引（`keyword_index`），拿候选再打分；用相关度最高的几条原文代替读整份上下文。")
+lines.append("- 唤起轨迹：在星图搜索框打一句话，画面会把这次想起的来路亮出来——金色是直接命中（直中）的引子，青色是一步联想，紫色是两步联想；光沿着相似 / 同团 / 同主题 / 共现的边一颗颗传过去，右侧写着命中词、经由哪条、相关度。规则和 `recall.py` 是同一套，纯本地算：不调模型、不写 state、不改记忆。链接带 `#q=关键词` 可直接打开一次唤起。")
 lines.append("- 看碎片：点一条记忆，星点周围会按六个脑区（人物 / 时间 / 场景 / 意象 / 情绪 / 原话）浮出它的记忆碎片；面板里也列着。碎片全是原文里的字，不是概括；拼起来不像一整条，这是故意的——回原文和出处核对。")
 lines.append("- 想回忆：`python recall.py \"关键词\"` 默认是「线索版」——只给命中的摘录、碎片线索与出处（省 token）；确定是哪条后加 `--full` 看完整原文。")
 lines.append("- 会联想：`recall.py` 会从直接命中出发沿相似边/同团关系/一起被想起过的共现边扩散；每次回忆会加强被想起的记忆，并记下这次一起想起的碎片线索。")
