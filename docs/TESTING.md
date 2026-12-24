@@ -341,3 +341,16 @@ $env:XIAOLAN_NEURO_DIR = "$env:TEMP\xl-neuro"
 - **全量**：`python -m unittest discover -s tests` → **Ran 30 tests … OK**（27 → 30）。
 - **上线**：备份 `private_room/backup/mind_before_world_model_20261224/`（mind.py+state）；repo mind.py 覆盖 live；`mind.py world` 显示 `学过 0 次`、权重先验为 1，等待下一次 appraise 才开始学。
 - **局限**：初始先验正好与旧公式一致，因此普通事件（没有预期落空/超额、没被 clamp）预测误差≈0，模型真正学的是 RPE 与截断/新偏差；它目前只预测“下一刻自己的 v/a”，**不预测主人会怎么回应**，也还没有用这个误差去改注意力或唤醒。下一步若要更像 JEPA，可让误差反过来调评价（“我猜错了→好奇/警觉”），但先攒真实 appraise 记录看 `pred_err` 分布再说。
+
+## 十五、2026-12-24 下午：回忆的同义 / 近似词兜底（Verification）
+
+主人说「接下去做就行」——下一步先做记忆里最省钱的一项：让回忆不那么怕「换了说法」和「打错一字」。
+
+- **词表**：新增 `brain/query_aliases.json`（19 组同义/近义词，可手改，不用重建星图）：高兴/开心/快乐…、睡/午睡/午休/困…、记忆/回忆/想起…、主人/無炁、大肥鱼/小澜、配乐/音乐/BGM 等。
+- **expand_tokens(toks, kw, expand=True)**：原查询词元权重不变；同义词以 `0.45×原权重` 加进候选；原词在 `keyword_index` 里没命中且长度为 2–4 时，再找编辑距离≤1 的词元（每词最多 3 个、`0.35×` 权重）。原词仍然优先，同义/近似词只帮找候选、不替代事实。`--no-expand` 可以关掉。
+- **输出**：`recall.py` 在标题下打一行「（同义/近似：开心→高兴（同义）…）」，一眼看出是换了说法找的；`hit_snippet_tokens()` 用展开后的词元在原文里挑逐字摘录，不编。`search(..., expand=False)` 可关闭。
+- **实测（repo 图）**：`开心` → 同义词「高兴/快乐/愉快/愉悦/欢喜」；第一条「12-18 他说……让本鱼开心」；`午修` 无兜底 0 条 → 有兜底 3 条（同义/近似里包括 `午休`，但前两条是 `午喝`）。live 上 `午修` 找到 2 条（展开 `午休/午喝/午饭`，前两条是午喝/咖啡，不是午休）；`记忆优化` 展开 记忆→回忆/想起/记得，首条是「每次醒来先运行 recall.py --wake…」。
+- **测试**：`tests/test_recall_query_expand.py` 2 条：开心→高兴 加入且权重更低；`午修` 能展开出 `午休`、有兜底能出结果、`expand=False` 则 0 条。`python -m unittest tests.test_recall_query_expand -v` OK。
+- **全量**：`python -m unittest discover -s tests` → **Ran 32 tests … OK**（30 → 32）。
+- **上线**：备份 `private_room/backup/brain_before_query_expand_20261224/recall.py`；repo 的 `recall.py` + `query_aliases.json` 覆盖 live 的 `~/.dsh-fish/memory/brain/`；用 `--no-reinforce` 实测不加强记忆。没改 `build_brain.py` 的 JS 搜索框，所以星海页面搜索暂时没有同义词/错别字（下一步再做）。
+- **局限**：错别字近形（`午修`→`午喝/午饭`）会一起带进来，且排序不一定把正确的放第一（编辑距离同为一）；同义词表是手写 19 组，不覆盖所有口语；不改变原文/星图，只是查询扩展。

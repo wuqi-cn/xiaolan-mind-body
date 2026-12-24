@@ -68,6 +68,88 @@ def query_tokens(q):
     return list(d.items())
 
 
+# ---------------- 同义 / 近似词兜底（2026-12-24） ----------------
+# `query_aliases.json` 是可手改的小词表，只帮「找候选」，不把近义词当事实。
+# 找不到原词时，再对 keyword_index 里的词元做一次编辑距离 ≤1 的近似查找。
+ALIAS_PATH = HERE / "query_aliases.json"
+_LAST_EXPANSIONS = []
+
+
+def _load_aliases():
+    mp = {}
+    try:
+        data = json.loads(ALIAS_PATH.read_text(encoding="utf-8"))
+        for g in data.get("groups", []):
+            terms = [str(t).strip().lower() for t in g if str(t).strip()]
+            for t in terms:
+                mp.setdefault(t, [])
+                for o in terms:
+                    if o != t and o not in mp[t]:
+                        mp[t].append(o)
+    except Exception:
+        pass
+    return mp
+
+
+ALIAS = _load_aliases()
+
+
+def _edit1(a, b):
+    """编辑距离 ≤1（换/增/删一个字符）。"""
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    if len(a) > len(b):
+        a, b = b, a
+    i = j = 0
+    diff = 0
+    while i < len(a) and j < len(b):
+        if a[i] == b[j]:
+            i += 1
+            j += 1
+        else:
+            diff += 1
+            if diff > 1:
+                return False
+            j += 1
+    return True
+
+
+def expand_tokens(toks, kw=None, expand=True):
+    """原词不动；同义词降权 0.45；没命中的 2–6 字词再找编辑距离≤1 的近词（降权 0.35）。"""
+    global _LAST_EXPANSIONS
+    _LAST_EXPANSIONS = []
+    out = {t: w for t, w in toks}
+    if not expand:
+        return list(out.items())
+    for t, w in toks:
+        for s in ALIAS.get(t, []):
+            if s not in out:
+                out[s] = w * 0.45
+                _LAST_EXPANSIONS.append("%s→%s（同义）" % (t, s))
+    if kw:
+        missing = [(t, w) for t, w in toks if t not in kw and 2 <= len(t) <= 4]
+        if missing:
+            by_len = {}
+            for k in kw:
+                by_len.setdefault(len(k), []).append(k)
+            for t, w in missing:
+                cand = []
+                for L in (len(t) - 1, len(t), len(t) + 1):
+                    for k in by_len.get(L, []):
+                        if _edit1(t, k):
+                            cand.append(k)
+                cand.sort(key=lambda k: (-len(kw.get(k, [])), k))
+                for k in cand[:3]:
+                    if k not in out:
+                        out[k] = w * 0.35
+                        _LAST_EXPANSIONS.append("%s→%s（近似）" % (t, k))
+    return list(out.items())
+
+
 # ---------------- 联想网络（记忆↔记忆） ----------------
 # 不经过主题枢纽，直接把两颗星连起来：语义相近、被归进同一个概念、共享主题词。
 _NEI = None
@@ -170,10 +252,31 @@ def hit_snippet(text, q, width=120):
     return ("…" if start > 0 else "") + s + ("…" if end < len(text) else "")
 
 
-def search(q, top=8, track=None, reinforce=False):
+def hit_snippet_tokens(text, toks, width=90):
+    """同义/近似词命中时，用展开后的词元在原文里挑摘录；不编原文。"""
+    low = (text or "").lower()
+    pos = -1
+    for t, _w in sorted(toks, key=lambda x: -x[1]):
+        if len(t) < 2:
+            continue
+        pos = low.find(t)
+        if pos >= 0:
+            break
+    if pos < 0:
+        return ""
+    start = max(0, pos - width // 3)
+    end = min(len(text), start + width)
+    start = max(0, end - width)
+    s = text[start:end].replace("\n", " ").strip()
+    return ("…" if start > 0 else "") + s + ("…" if end < len(text) else "")
+
+
+def search(q, top=8, track=None, reinforce=False, expand=True):
     toks = query_tokens(q)
     if not toks:
         return [], []
+    if expand:
+        toks = expand_tokens(toks, G.get("keyword_index") or {})
     adj = neighbors()
     direct = {}
     # 关键字倒排索引：先用查询词元查候选记忆，再只给候选打分。
@@ -335,6 +438,9 @@ def main(argv):
         args.remove("--full"); full = True
     if "--brief" in args:
         args.remove("--brief"); full = False
+    expand = True
+    if "--no-expand" in args:
+        args.remove("--no-expand"); expand = False
     if not args:
         show_stats(); return
     if args[0] in ("--stats", "-s"):
@@ -345,12 +451,16 @@ def main(argv):
         show_wake(); return
     q = " ".join(args)
     toks = query_tokens(q)
-    res, _ = search(q, top=top, track=track, reinforce=reinforce)
+    res, _ = search(q, top=top, track=track, reinforce=reinforce, expand=expand)
+    if expand:
+        toks = expand_tokens(query_tokens(q), G.get("keyword_index") or {})
     if full:
         print("想起「%s」——找到 %d 个相关的记忆：" % (q, len(res)))
         print("=" * 60)
     else:
         print("想起「%s」——%d 条（线索版 · 省 token；要完整原文加 --full）" % (q, len(res)))
+    if _LAST_EXPANSIONS:
+        print("（同义/近似：" + "、".join(_LAST_EXPANSIONS[:8]) + "）")
     term_hits = {}
     for rank, r in enumerate(res, 1):
         n = r["node"]
@@ -369,7 +479,7 @@ def main(argv):
             if len(lab) > 26:
                 lab = lab[:25] + "…"
             print("%d) [%s] %s · %s · 相关 %.2f（%s）" % (rank, cat, n.get("date") or "无日期", lab, r["score"], tag))
-            ex = hit_snippet(n.get("text", ""), q, width=90)
+            ex = hit_snippet(n.get("text", ""), q, width=90) or hit_snippet_tokens(n.get("text", ""), toks, width=90)
             print("   摘录：" + ex if ex else "   （联想来的，没有直接命中）")
             if cues:
                 print("   碎片：" + " · ".join("%s「%s」" % ((FRAG_REGIONS.get(f.get("r"), {}) or {}).get("label", f.get("r")), f.get("t")) for f in cues))
