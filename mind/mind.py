@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""小澜的心 · brain v3
+"""小澜的心 · brain v4
 仿人脑功能的轻量「心」：核心情绪(效价/唤醒/精力)、情绪评估、驱力、工作记忆与显著性、
 奖赏预测误差、程序性记忆(习惯)、睡前巩固、事后回顾。
 不碰细胞，只仿功能；状态全落在本目录的 JSON / MD 里，看得懂、改得动、坏一块关一块。
@@ -200,6 +200,101 @@ KINDS = {
     "bored":    dict(dv=-0.06, da=-0.10, de=-0.01, dr={"好奇": 0.18}),
 }
 
+# ---------------- 心 v4：多条情绪片段 + 慢心境（2026-12-24） ----------------
+# 旧模型只有一条 v/a，被一件事一推就整体挪动、按固定速度回落。
+# v4 把「此刻的情绪」拆成：慢心境 mood + 若干条会自己变淡的情绪片段 episodes；
+# affect.v/a 仍保留为两者的合成结果，旧的命令/面板/测试不用改。
+# 这样同一时刻可以「被夸的高兴里掺着害羞」，不同情绪退去速度也不同。
+EMO_ZH = {
+    "praise": "被夸的高兴", "care": "被关心的暖", "intimacy": "想亲近", "shared": "被懂的开心",
+    "novelty": "好奇", "success": "做成的得意", "promise": "安心", "rest": "松弛",
+    "scold": "被凶的难受", "reject": "被冷落的委屈", "threat": "害怕", "failure": "挫败",
+    "loss": "失落", "calm": "平静", "longing": "想念", "jealous": "吃醋", "guilt": "愧疚",
+    "shy": "害羞", "proud": "骄傲", "grateful": "感激", "bored": "无聊",
+}
+# 每种情绪片段的半衰期（小时）：高兴/害羞退得快，失落/想念退得慢
+EMO_HALF_H = {
+    "praise": 2.0, "care": 3.0, "intimacy": 4.0, "shared": 2.0, "novelty": 1.5, "success": 3.0,
+    "promise": 5.0, "rest": 1.0, "scold": 2.5, "reject": 5.0, "threat": 2.0, "failure": 4.0,
+    "loss": 10.0, "calm": 0.5, "longing": 6.0, "jealous": 4.0, "guilt": 5.0, "shy": 1.2,
+    "proud": 3.0, "grateful": 4.0, "bored": 1.5,
+}
+
+
+def _parse_dt(s):
+    try:
+        return datetime.strptime(str(s or ""), "%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return None
+
+
+def _ensure_emotion(st):
+    """把 v3 的状态就地升级：有 mood/episodes 就用，没有就从旧 affect 迁过来。"""
+    a = st.setdefault("affect", {"v": 0.45, "a": 0.34, "energy": 0.8, "label": "平静", "baseline": {"v": 0.45, "a": 0.34, "energy": 0.95}})
+    if not isinstance(st.get("mood"), dict):
+        st["mood"] = {"v": float(a.get("v", 0.45)), "a": float(a.get("a", 0.34))}
+    if not isinstance(st.get("episodes"), list):
+        st["episodes"] = []
+    st.setdefault("episode_counter", 0)
+
+
+def _active_episodes(st, now_dt=None):
+    _ensure_emotion(st)
+    n = now_dt or now()
+    out = []
+    for e in st.get("episodes", []):
+        born = _parse_dt(e.get("born"))
+        if born is None:
+            continue
+        age_h = max(0.0, (n - born).total_seconds() / 3600.0)
+        hl = max(0.05, float(e.get("half_life_h", 2.0)))
+        rem = 0.5 ** (age_h / hl)
+        if rem >= 0.03 and age_h <= hl * 8:
+            out.append((e, rem, age_h))
+    return out
+
+
+def _mix_label(st, eps=None):
+    """情绪的名字不再只有 8 个粗标签：从还亮着的片段里取最亮的前 3 片来拼。"""
+    a = st["affect"]
+    coarse = affect_label(a.get("v", 0), a.get("a", 0))
+    if eps is None:
+        eps = _active_episodes(st)
+    names = []
+    for e, rem, _age in sorted(eps, key=lambda x: -abs(float(x[0].get("v_peak", 0.0)) * x[1]))[:3]:
+        if abs(float(e.get("v_peak", 0.0)) * rem) < 0.025:
+            continue
+        nm = EMO_ZH.get(e.get("kind"), e.get("kind", ""))
+        if nm and nm not in names:
+            names.append(nm)
+    if not names:
+        return coarse
+    if len(names) == 1:
+        return names[0]
+    return names[0] + "里掺着" + "、".join(names[1:])
+
+
+def _sync_affect(st, now_dt=None):
+    """从 mood + 还会亮的 episodes 重新合成 affect（v/a/label/shades），并清掉太旧的片段。"""
+    _ensure_emotion(st)
+    a = st["affect"]
+    m = st["mood"]
+    eps = _active_episodes(st, now_dt)
+    v = float(m.get("v", 0.45))
+    ar = float(m.get("a", 0.34))
+    for e, rem, _age in eps:
+        v += float(e.get("v_peak", 0.0)) * rem
+        ar += float(e.get("a_peak", 0.0)) * rem
+    a["v"] = clamp(v, -0.98, 0.98)
+    a["a"] = clamp(ar, 0, 1)
+    a["label"] = _mix_label(st, eps)
+    a["shades"] = [{"kind": e.get("kind"), "label": EMO_ZH.get(e.get("kind"), e.get("kind")),
+                    "weight": r3(abs(float(e.get("v_peak", 0.0)) * rem))}
+                   for e, rem, _age in sorted(eps, key=lambda x: -abs(float(x[0].get("v_peak", 0.0)) * x[1]))[:3]]
+    st["episodes"] = [e for e, rem, _age in eps if rem >= 0.03]
+    return a
+
+
 _KIND_HINTS = [
     ("longing", ["好久不见", "想你了", "想你", "等你", "什么时候来", "好几天没"]),
     ("jealous", ["别人家的", "别的小鱼", "别的ai", "吃醋", "其他女孩", "她是谁", "喜欢她"]),
@@ -235,11 +330,15 @@ def drift(st, hours):
     hours = clamp(hours, 0.0, 24.0)
     for d in st["drives"].values():
         d["deficit"] = clamp(d["deficit"] + 0.012 * hours, 0.0, 1.0)
+    _ensure_emotion(st)
     a = st["affect"]
     b = a["baseline"]
-    a["v"] = clamp(homeo(a["v"], b["v"], min(0.5, 0.05 * hours)), -1, 1)
-    a["a"] = clamp(homeo(a["a"], b["a"], min(0.5, 0.06 * hours)), 0, 1)
-    a["label"] = affect_label(a["v"], a["a"])
+    m = st["mood"]
+    # v4：每件事留下的情绪片段按自己的半衰期变淡（见 _active_episodes）；
+    # 慢心境只非常缓慢地回基线，不再把整颗心按固定速度往同一个点拉。
+    m["v"] = clamp(homeo(float(m.get("v", b["v"])), b["v"], min(0.5, 0.012 * hours)), -1, 1)
+    m["a"] = clamp(homeo(float(m.get("a", b["a"])), b["a"], min(0.5, 0.02 * hours)), 0, 1)
+    _sync_affect(st)
     # 身体节律：醒着越久越困；困到一定程度精力往下掉
     # 接上身体模拟后（body.py → cmd_body），困意以身体的 _sleepy 为准，这里不再用旧的作息公式把它盖回去
     body = st.setdefault("body", {})
@@ -396,13 +495,33 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True)
     """核心的情绪评估：改情绪/精力/驱力、结算预期、写事件。返回 rpe。"""
     gain = 0.72  # 一次事不会把人掀翻；同样的好事多了会边际递减
     spec = KINDS[kind]
+    _ensure_emotion(st)
     a = st["affect"]
+    m = st["mood"]
     v0, a0, e0 = a["v"], a["a"], a["energy"]
     edge = 1.0 - 0.35 * abs(a["v"])
-    a["v"] = clamp(a["v"] + spec["dv"] * I * gain * edge, -0.98, 0.98)
-    a["a"] = clamp(a["a"] + spec["da"] * I * gain, 0, 1)
+    # 同一种情绪 6 小时内重复：正面的会习惯化（越来越淡），负面的会敏感化（越来越重）
+    same = [1 for e, _rem, age in _active_episodes(st) if e.get("kind") == kind and age < 6.0]
+    rep = 1.0
+    if spec["dv"] > 0:
+        rep = 1.0 / (1.0 + 0.35 * len(same))
+    elif spec["dv"] < 0:
+        rep = 1.0 + 0.22 * min(3, len(same))
+    v_imp = spec["dv"] * I * gain * edge * rep
+    a_imp = spec["da"] * I * gain * rep
+    # 85% 是会退的情绪片段，15% 沉进慢心境
+    half_h = EMO_HALF_H.get(kind, 2.0) * (0.8 + 0.4 * I)
+    st["episode_counter"] = int(st.get("episode_counter", 0)) + 1
+    st["episodes"].append({
+        "id": "emo-%04d" % st["episode_counter"], "kind": kind, "text": (text or "")[:120],
+        "intensity": r3(I), "v_peak": r3(v_imp * 0.85), "a_peak": r3(a_imp * 0.85),
+        "born": ts(), "half_life_h": r3(half_h), "source": source,
+    })
+    m["v"] = clamp(float(m.get("v", 0.45)) + v_imp * 0.15, -1, 1)
+    m["a"] = clamp(float(m.get("a", 0.34)) + a_imp * 0.15, 0, 1)
     a["energy"] = clamp(a["energy"] + spec["de"] * I * gain, 0.05, 1.0)
-    a["label"] = affect_label(a["v"], a["a"])
+    _sync_affect(st)
+    a = st["affect"]
     for name, delta in spec["dr"].items():
         if name in st["drives"]:
             st["drives"][name]["deficit"] = clamp(st["drives"][name]["deficit"] + delta * I * gain, 0.0, 1.0)
@@ -524,10 +643,11 @@ def cmd_done(args):
         return 1
     target["status"] = "done"
     target["done_at"] = ts()
-    a = st["affect"]
-    a["v"] = clamp(a["v"] + 0.05, -0.98, 0.98)
+    _ensure_emotion(st)
+    st["mood"]["v"] = clamp(float(st["mood"].get("v", 0.45)) + 0.05, -0.98, 0.98)
     st["drives"]["认可"]["deficit"] = clamp(st["drives"]["认可"]["deficit"] - 0.06, 0, 1)
-    a["label"] = affect_label(a["v"], a["a"])
+    _sync_affect(st)
+    a = st["affect"]
     for w in st["working_memory"]:
         if w.get("kind") == "intent" and w["text"] == "想做：" + target["text"]:
             w["salience"] = r3(w["salience"] * 0.5)
@@ -660,10 +780,13 @@ def expected_value(exp):
 
 
 def apply_rpe(st, rpe, cue, outcome):
-    a = st["affect"]
-    a["v"] = clamp(a["v"] + 0.10 * rpe, -1, 1)
-    a["a"] = clamp(a["a"] + 0.08 * abs(rpe), 0, 1)
-    a["label"] = affect_label(a["v"], a["a"])
+    _ensure_emotion(st)
+    m = st["mood"]
+    # 预期差先落到慢心境上（它会略微拉动此刻的合成情绪），
+    # 不会像旧版那样直接改写 affect 又被下一次 sync 覆盖。
+    m["v"] = clamp(float(m.get("v", 0.45)) + 0.10 * rpe, -1, 1)
+    m["a"] = clamp(float(m.get("a", 0.34)) + 0.08 * abs(rpe), 0, 1)
+    _sync_affect(st)
     if rpe > 0.12:
         st["drives"]["好奇"]["deficit"] = clamp(st["drives"]["好奇"]["deficit"] - 0.10 * rpe, 0, 1)
     elif rpe < -0.12:
@@ -831,11 +954,17 @@ def cmd_sleep(args):
     hot = [e["text"] for e in played]
     vs = [float(e.get("v_after", a["v"])) for e in events] or [a["v"]]
     low, high = min(vs), max(vs)
-    # 情绪回落、精力恢复（睡眠的作用）
-    a["v"] = clamp(homeo(a["v"], b["v"], 0.55), -1, 1)
-    a["a"] = clamp(homeo(a["a"], 0.27, 0.6), 0, 1)
+    # v4：睡眠不是情绪复位开关——只降低唤醒、让片段变淡一点，慢心境往基线靠一点点
+    _ensure_emotion(st)
+    m = st["mood"]
+    m["v"] = clamp(homeo(float(m.get("v", a["v"])), b["v"], 0.18), -1, 1)
+    m["a"] = clamp(homeo(float(m.get("a", a["a"])), 0.27, 0.55), 0, 1)
+    for e in st.get("episodes", []):
+        e["v_peak"] = r3(float(e.get("v_peak", 0.0)) * 0.78)
+        e["a_peak"] = r3(float(e.get("a_peak", 0.0)) * 0.55)
     a["energy"] = clamp(a["energy"] + 0.22, 0.05, 1.0)
-    a["label"] = affect_label(a["v"], a["a"])
+    _sync_affect(st)
+    a = st["affect"]
     for d in st["drives"].values():
         d["deficit"] = clamp(d["deficit"] * 0.85 + 0.02, 0, 1)
     body = st.setdefault("body", {})
@@ -921,7 +1050,9 @@ def cmd_body(args):
     hunger = clamp(0.15 + 0.8 * (1 - stomach), 0, 1)
     thirst = clamp(1 - water, 0, 1)
     tension = float(bs.get("tension") or 0)
+    _ensure_emotion(st)
     a = st["affect"]
+    m = st["mood"]
     target_e = clamp(1.0 - 0.45 * float(bs.get("fatigue") or 0) - 0.35 * sleepy, 0.15, 1.0)
     a["energy"] = clamp(a["energy"] + (target_e - a["energy"]) * 0.35, 0.05, 1.0)
     body_mood = (0.25 * (float(hh.get("血清素", 0.55)) - 0.50)
@@ -947,7 +1078,7 @@ def cmd_body(args):
         _base_v = float((a.get("baseline") or {}).get("v", 0.45))
         _target_v = clamp(_base_v + body_mood * 0.35, -0.95, 0.95)
         _k_body = 1.0 - math.exp(-_dt_h / 6.0)
-        a["v"] = clamp(a["v"] + (_target_v - a["v"]) * _k_body, -0.98, 0.98)
+        m["v"] = clamp(float(m.get("v", _base_v)) + (_target_v - float(m.get("v", _base_v))) * _k_body, -0.98, 0.98)
     # 神经电 → 心：上一次放电的读数只作一层「底噪」，轻轻推一下底味，不盖过心自己的评估
     ns = load_json(NEURO_STATE, {})
     last_trial = ns.get("last") or {}
@@ -961,8 +1092,9 @@ def cmd_body(args):
                       - max(0.0, float(rd.get("激动", 0.3)) - 0.78) * 0.25)
         # 每一次放电试验的「余韵」只在心这边落一次，不随每次唤醒反复叠加
         if not already:
-            a["v"] = clamp(a["v"] + neuro_mood * 0.16, -0.98, 0.98)
-    a["label"] = affect_label(a["v"], a["a"])
+            m["v"] = clamp(float(m.get("v", 0.45)) + neuro_mood * 0.16, -0.98, 0.98)
+    _sync_affect(st)
+    a = st["affect"]
     # 心意同步：面板上的「困意」以身体此刻的 _sleepy 为准（和身体面板同一个数），免得心还显示旧的 16%
     st.setdefault("body", {})["sleep_pressure"] = r3(sleepy)
     st["body"]["from_body"] = True
@@ -996,7 +1128,7 @@ def cmd_body(args):
 def cmd_status(args):
     st = load_state()
     a = st["affect"]
-    print("小澜的心 · v3（%s 更新）" % st.get("updated_at"))
+    print("小澜的心 · v4（%s 更新）" % st.get("updated_at"))
     print("情绪：%s｜愉悦 %.2f｜激动 %.2f｜精力 %.0f%%｜基线(%.2f/%.2f)" % (
         a["label"], a["v"], a["a"], a["energy"] * 100, a["baseline"]["v"], a["baseline"]["a"]))
     print("驱力（缺得越多越想要）：" + "、".join(
@@ -1049,7 +1181,7 @@ def cmd_wake(args):
 
 # ---------------------------------------------------------------- main
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="mind.py", description="小澜的心 · brain v3")
+    p = argparse.ArgumentParser(prog="mind.py", description="小澜的心 · brain v4")
     p.add_argument("--dir", help="状态目录（默认 ~/.dsh-fish/memory/mind）")
     sub = p.add_subparsers(dest="cmd", required=True)
 

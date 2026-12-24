@@ -296,3 +296,18 @@ $env:XIAOLAN_NEURO_DIR = "$env:TEMP\xl-neuro"
 - **全量测试**：`python -m unittest discover -s tests -v` → **Ran 22 tests … OK**（+1）。
 
 本批**只修了这一个明确的 bug**，没有动情绪模型本身；`心`更深层的改造（多成分情绪、情绪片段与余温、按事件而不是固定规律衰减）与`神经电`的去留/定位，等和主人商量好再动。
+
+## 十二、2026-12-24 下午：心 v4 —— 情绪片段 + 慢心境（Verification）
+
+主人看过「升级想法」后说「好」。先做提案里的 0→1（心情考卷 + 心 v4）：
+
+- **模型**：`affect` 仍保留为对外合成值（面板/简报/旧测试不用改），但内部拆成 `mood`（慢心境，只有 15% 的冲击沉进来，回基线很慢）与 `episodes`（每件事一片，按各自半衰期 `0.5**(age/half_life)` 变淡）。`affect = mood + Σ 片段`，`label` 由最亮的前 3 片拼出；`affect.shades` 留档。v3 状态由 `_ensure_emotion()` 自动迁移：没有 `mood` 时取当时的 `affect`，不跳变。
+- **半衰期**：新增 `EMO_HALF_H`（praise 2h、shy 1.2h、loss 10h、longing 6h……），再乘以 `0.8 + 0.4×强度`；不是所有情绪一个速度退。
+- **重复**：同一 `kind` 在 6 小时内的活跃片段会被数到——正面 `rep = 1/(1+0.35×n)`（习惯化，边际变小），负面 `rep = 1 + 0.22×min(3,n)`（敏感化）。一次评估的 v/a 冲击仍合计等于旧版（85% 片段 + 15% 心境），所以不会因为升级把情绪放大。
+- **睡眠**：不再把 `affect.v` 一把拉回基线 55%；只 `homeo(mood→baseline, 0.18)`，片段 `v_peak×0.78 / a_peak×0.55`，慢心境往 0.27 的唤醒靠。睡眠是缓一点，不是复位键。
+- **身体 / RPE / 做完打算**：全部改写 `mood`，再 `_sync_affect()`；身体底味的时间加权逻辑（τ=6h）保持不变，只是目标从直接拉 `affect.v` 改为拉 `mood.v`。`apply_rpe` 的 `0.10*rpe` 落到 `mood`，由 sync 带进合成。
+- **模拟迁移**（拿 live state 的副本）：`v=0.233,a=.400,平静` → mood 同值 → appraise『主人夸小澜真棒』`praise .8` → `v=.349,a=.469,被夸的高兴` → 再加『小澜有点害羞』`shy .6` → `v=.387,a=.539,被夸的高兴里掺着害羞`（2 片）→ drift 2h 后 `v=.391`、仍在余温里。未动 live 的原事件。
+- **新增测试**：`tests/test_heart_v4.py` 3 条（混合标签、重复夸奖边际递减、无事件两小时不摆动）；`python -m unittest tests.test_heart_v4 -v` OK。
+- **全量**：`python -m unittest discover -s tests` → **Ran 25 tests … OK**（22 → 25）。
+- **上线**：改前备份到 `private_room/backup/mind_before_v4_20261224/`（mind.py + state.json）；repo 的 mind.py 覆盖 live 后，手动跑一次 `mind.py body --quiet` 触发迁移，live state 已有 `mood {v:.2328,a:.4}`、`episodes []`、label 仍是「平静」，无跳变。之后由 pet_bridge 每分钟心跳继续。
+- **局限**：这是可解释的小模型，不是「真情绪」；半衰期/重复系数是拍出来的初值，还没用大量真实事件拟合。appraisal 维度（在意/意外/可控）暂未做，只先用片段与混合标签解决「太简单」。神经电的「第一反应/显著性」是下一步试验。
