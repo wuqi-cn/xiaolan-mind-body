@@ -222,6 +222,122 @@ for n in MEM_NODES:
     n["fragments"] = make_fragments(n.get("text", ""), n.get("terms", []))
 _FRAG_STATS = summarize_fragments([n.get("fragments", []) for n in MEM_NODES])
 
+# ---------- 4.6) 星海分片：每个大块（类别）再按时间切成小“星片” ----------
+# 大块 = 每日日记 / 项目脑 / 编年史 ……；小块 = 按 ISO 周切，太大的周再按日切，
+# 太大的日再均分成几片（每片不超过 SHARD_CAP 条）。这是给“星海”视图与关键字检索用的。
+SHARD_CAP = 40
+_SHARD_MARKS = "①②③④⑤⑥⑦⑧⑨⑩"
+
+
+def _iso_week(date_s):
+    try:
+        return datetime.date.fromisoformat((date_s or "")[:10]).isocalendar()[1]
+    except Exception:
+        return 0
+
+
+def _chunk_even(lst, cap):
+    if len(lst) <= cap:
+        return [lst]
+    k = int(math.ceil(len(lst) / float(cap)))
+    return [lst[i::k] for i in range(k)]
+
+
+def _make_shard(track, label, short, members):
+    tc = {}
+    for n in members:
+        for t in n.get("terms", []):
+            tc[t] = tc.get(t, 0) + 1
+    kw = [t for t, _c in sorted(tc.items(), key=lambda kv: (-kv[1], kv[0]))
+          if t not in ("主人", "大肥鱼", "無炁", "小澜")][:5]
+    if not kw:
+        kw = [t for t, _c in sorted(tc.items(), key=lambda kv: (-kv[1], kv[0]))][:3]
+    return {"track": track, "label": label, "short": short, "members": [n["id"] for n in members],
+            "count": len(members), "keywords": kw}
+
+
+_SHARDS = []
+for _cid, _clab, _ccol, _csrc in CATS:
+    _ns = [n for n in MEM_NODES if n.get("track") == _cid]
+    if not _ns:
+        continue
+    _by_week = {}
+    for n in _ns:
+        _d = n.get("date") or ""
+        _w = _iso_week(_d) if _d else 0
+        _ym = _d[:7] if _d else "无日期"
+        _by_week.setdefault((_ym, _w), []).append(n)
+    for (_ym, _w), _ws in sorted(_by_week.items(), key=lambda kv: (kv[0][0] == "无日期", kv[0][0], kv[0][1])):
+        if _w:
+            _mon = _ym[5:]
+            _wlab = "%s月 第%d周" % (_mon, _w)
+            _wsht = "%s·W%d" % (_mon, _w)
+        else:
+            _wlab = _wsht = "无日期"
+        if len(_ws) <= SHARD_CAP:
+            _SHARDS.append(_make_shard(_cid, _wlab, _wsht, _ws))
+            continue
+        _by_day = {}
+        for n in _ws:
+            _by_day.setdefault(n.get("date") or "无日期", []).append(n)
+        for _date, _ds in sorted(_by_day.items()):
+            _part = _date[5:] if _date != "无日期" else "无日期"
+            if len(_ds) <= SHARD_CAP:
+                _SHARDS.append(_make_shard(_cid, _part, _part, _ds))
+            else:
+                for _pi, _p in enumerate(_chunk_even(sorted(_ds, key=lambda n: n["id"]), SHARD_CAP)):
+                    _lab = "%s %s" % (_part, _SHARD_MARKS[_pi] if _pi < len(_SHARD_MARKS) else str(_pi + 1))
+                    _SHARDS.append(_make_shard(_cid, _lab, _lab, _p))
+
+_BY_ID = {n["id"]: n for n in MEM_NODES}
+for _si, _sh in enumerate(_SHARDS, 1):
+    _sh["id"] = "shard-%02d" % _si
+    for _mid in _sh["members"]:
+        if _mid in _BY_ID:
+            _BY_ID[_mid]["shard"] = _sh["id"]
+
+# 星海布局：三条椭圆星环。外环=每日日记，中环=项目脑，内环=其余小块。
+_RING_BIG = {"daily": (640.0, 420.0), "project": (440.0, 288.0)}
+_RING_SMALL = (255.0, 170.0)
+for _tr in ("daily", "project"):
+    _ss = [sh for sh in _SHARDS if sh["track"] == _tr]
+    _rx, _ry = _RING_BIG[_tr]
+    _m = max(1, len(_ss))
+    _off = 0.0 if _tr == "daily" else 0.5
+    for _i, _sh in enumerate(_ss):
+        _ang = -math.pi / 2 + 2 * math.pi * (_i + _off) / _m
+        _mul = 1.0 + 0.055 * (((_i * 5) % 3) - 1)
+        _sh["x"] = round(_rx * _mul * math.cos(_ang), 2)
+        _sh["y"] = round(_ry * _mul * math.sin(_ang), 2)
+        _sh["r"] = round(7.0 + 4.2 * math.sqrt(max(1, _sh["count"])), 2)
+_ss = [sh for sh in _SHARDS if sh["track"] not in ("daily", "project")]
+_rx, _ry = _RING_SMALL
+_m = max(1, len(_ss))
+for _i, _sh in enumerate(_ss):
+    _ang = -math.pi / 2 + 2 * math.pi * (_i + 0.5) / _m
+    _mul = 1.0 + 0.055 * (((_i * 5) % 3) - 1)
+    _sh["x"] = round(_rx * _mul * math.cos(_ang), 2)
+    _sh["y"] = round(_ry * _mul * math.sin(_ang), 2)
+    _sh["r"] = round(7.0 + 4.2 * math.sqrt(max(1, _sh["count"])), 2)
+
+_SEA_GA = math.pi * (3 - math.sqrt(5))
+for _sh in _SHARDS:
+    _members = [_BY_ID[m] for m in _sh["members"] if m in _BY_ID]
+    _m = max(1, len(_members))
+    for _j, _n in enumerate(_members):
+        _seed = int(hashlib.md5(_n["id"].encode()).hexdigest()[:6], 16) / 0xFFFFFF
+        _rr = _sh["r"] * 0.86 * math.sqrt((_j + 0.55) / _m)
+        _aa = _j * _SEA_GA + _seed * 0.8
+        _n["sx"] = round(_sh["x"] + _rr * math.cos(_aa), 2)
+        _n["sy"] = round(_sh["y"] + _rr * math.sin(_aa) * 0.92, 2)
+
+# 关键字倒排索引：词元 → 记忆下标（0-based，与 MEM_NODES / recall.MEM 同序）
+# 给 recall.py 与星图搜索用：先查索引拿候选，只对候选打分，不去读整份上下文。
+_KW_INDEX = {}
+for _i, _n in enumerate(MEM_NODES):
+    for _tok in set(tokens(_n.get("text", "") + " " + _n.get("label", ""))):
+        _KW_INDEX.setdefault(_tok, []).append(_i)
+
 # 语义相似（不是只靠主题词拼凑：整句话的用词分布也要像）
 _vecs = tfidf([tokens(n.get("text", "") + " " + n.get("label", "")) for n in MEM_NODES])
 _sim = similar_pairs(_vecs, topk=4, min_sim=0.18)
@@ -371,12 +487,16 @@ graph = {
         "fragments": _FRAG_STATS["total"],
         "fragments_covered": _FRAG_STATS["memories_with"],
         "fragment_regions": _FRAG_STATS["by_region"],
+        "shards": len(_SHARDS),
+        "keyword_terms": len(_KW_INDEX),
     },
     "categories": [{"id": c[0], "label": c[1], "color": c[2], "source": c[3],
                     "count": sum(1 for n in nodes if n.get("track") == c[0] and n.get("kind") == "memory")} for c in CATS],
     "terms": [{"id": term_hubs[t], "name": t, "count": c} for t, c in top_terms],
     "schemas": _schemas,
     "fragment_regions": FRAGMENT_REGIONS,
+    "shards": _SHARDS,
+    "keyword_index": _KW_INDEX,
     "colors": {"schema": SCHEMA_COLOR},
     "nodes": nodes, "edges": edges,
 }
@@ -403,6 +523,10 @@ HTML = r"""<!DOCTYPE html>
     background:rgba(4,16,30,.85);color:#e0f2fe;font-size:14px;outline:none;}
   #search input:focus{border-color:#38bdf8;box-shadow:0 0 16px #0ea5e955;}
   #hint{position:fixed;right:18px;bottom:14px;font-size:11px;color:#47708a;}
+  #modes{position:fixed;right:18px;top:16px;display:flex;gap:6px;}
+  #modes button{font:12px "Microsoft YaHei",sans-serif;padding:5px 12px;border-radius:14px;border:1px solid #1e4d6b;
+    background:rgba(4,16,30,.85);color:#9fc7e0;cursor:pointer;}
+  #modes button.on{color:#031018;background:#7dd3fc;border-color:#7dd3fc;font-weight:700;}
   #panel{position:fixed;right:16px;top:64px;width:min(360px,32vw);max-height:78vh;overflow:auto;display:none;
     background:rgba(4,16,28,.92);border:1px solid #1e4a66;border-radius:12px;padding:14px 16px;
     box-shadow:0 10px 40px #000c,0 0 24px #0ea5e922;backdrop-filter:blur(8px);font-size:13px;line-height:1.75;}
@@ -415,15 +539,25 @@ HTML = r"""<!DOCTYPE html>
   #panel .rel{margin-top:8px;font-size:12px;color:#8fc2da;}
   #panel .frag{display:inline-block;margin:2px 4px 2px 0;padding:1px 7px;border:1px solid #1e4a66;border-radius:8px;background:#07182a;font-size:11.5px;color:#cfe4f4;}
   #panel .frag i{font-style:normal;font-size:10px;color:var(--c,#9bd8ff);margin-right:4px;}
+  #results{position:fixed;right:16px;top:64px;width:min(360px,32vw);max-height:78vh;overflow:auto;display:none;
+    background:rgba(4,16,28,.92);border:1px solid #1e4a66;border-radius:12px;padding:10px 12px;z-index:4;
+    box-shadow:0 10px 40px #000c,0 0 24px #0ea5e922;backdrop-filter:blur(8px);font-size:12px;line-height:1.5;}
+  #results h4{margin:2px 2px 8px;font-size:12px;color:#9fd8ef;font-weight:600;}
+  #results .it{padding:5px 6px;border-radius:6px;cursor:pointer;color:#cfe4f4;}
+  #results .it:hover{background:#0d2a44;}
+  #results .it b{font-weight:600;color:#e0f2fe;}
+  #results .it small{display:block;color:#6e9ab3;font-size:10.5px;}
+  #results .none{color:#7ea9c4;padding:4px 6px;}
   #tooltip{position:fixed;pointer-events:none;display:none;max-width:300px;background:rgba(3,12,22,.95);
     border:1px solid #1e4a66;border-radius:8px;padding:6px 10px;font-size:12px;color:#dbeafe;z-index:9;}
 </style></head><body>
 <canvas id="cv"></canvas>
 <div id="title"><h1>小澜 · 记忆星图</h1><p id="sub"></p></div>
 <div id="search"><input id="q" placeholder="搜一搜：深海信号 / 主人 / 名分 / 记忆 …" autocomplete="off"></div>
+<div id="modes"><button id="mode-sea" class="on" onclick="setMode('sea')">星海</button><button id="mode-cloud" onclick="setMode('cloud')">星云</button></div>
 <div id="legend"></div>
-<div id="hint">滚轮缩放 · 拖动平移 · 点击星点看记忆 · Esc 取消选中</div>
-<div id="panel"></div><div id="tooltip"></div>
+<div id="hint">星海：点星岛放大 · 滚轮缩放 · 拖动平移 · 点星点看记忆 · Esc 取消选中</div>
+<div id="panel"></div><div id="results"></div><div id="tooltip"></div>
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const G = JSON.parse(document.getElementById('data').textContent);
@@ -432,21 +566,33 @@ const catColor = {}; G.categories.forEach(c => catColor[c.id] = c.color);
 const adj = {}; G.nodes.forEach(n => adj[n.id] = []);
 G.edges.forEach(e => { adj[e.s].push(e); adj[e.t].push(e); });
 const catLabel = {}; G.categories.forEach(c => catLabel[c.id] = c.label);
+const shards = G.shards || [];
+const shardById = {}; shards.forEach(s => shardById[s.id] = s);
+const MEM_NODES = G.nodes.filter(n => n.kind === 'memory');
+const KW = G.keyword_index || {};
+let mode = 'sea';
+const resultsEl = document.getElementById('results');
 
 document.getElementById('sub').textContent =
-  `${G.me} 的自管记忆 · ${G.stats.memories} 条记忆 · ${G.stats.schemas || 0} 个归拢概念 · ${G.stats.hubs} 个枢纽 · ${G.stats.edges} 条连线 · 生成于 ${G.generated_at}`;
-let lg = '';
-G.categories.forEach(c => { lg += `<span style="color:${c.color}"><i style="background:${c.color}"></i>${c.label} ${c.count}</span>`; });
-lg += `<span style="color:#ffe9a8"><i style="background:#ffe9a8"></i>主题枢纽</span>`;
-lg += `<span style="color:#f9a8d4"><i style="background:#f9a8d4"></i>归拢·概念</span>`;
-lg += `<span style="color:#a78bfa"><i style="background:#a78bfa"></i>相近</span>`;
-lg += `<div style="margin-top:4px;color:#7ea9c4;font-size:11px">选中一条记忆 → 周围浮现它的碎片：人物 / 时间 / 场景 / 意象 / 情绪 / 原话（逐字摘自原文，分散在六个脑区）</div>`;
-document.getElementById('legend').innerHTML = lg;
+  `${G.me} 的自管记忆 · ${G.stats.memories} 条记忆 · ${G.stats.shards || 0} 片星海 · ${G.stats.fragments || 0} 片记忆碎片 · ${G.stats.schemas || 0} 个归拢概念 · ${G.stats.edges} 条连线 · 生成于 ${G.generated_at}`;
+function renderLegend() {
+  let lg = '';
+  G.categories.forEach(c => { lg += `<span style="color:${c.color}"><i style="background:${c.color}"></i>${c.label} ${c.count}</span>`; });
+  if (mode === 'sea') {
+    lg += `<div style="margin-top:4px;color:#7ea9c4;font-size:11px">星海 = 每个大块再切成小星片（按周/日，每片 ≤40 条）· 点星岛放大 · 点星点看原文与碎片 · 搜索走关键字索引</div>`;
+  } else {
+    lg += `<span style="color:#ffe9a8"><i style="background:#ffe9a8"></i>主题枢纽</span>`;
+    lg += `<span style="color:#f9a8d4"><i style="background:#f9a8d4"></i>归拢·概念</span>`;
+    lg += `<span style="color:#a78bfa"><i style="background:#a78bfa"></i>相近</span>`;
+    lg += `<div style="margin-top:4px;color:#7ea9c4;font-size:11px">选中一条记忆 → 周围浮现它的碎片：人物 / 时间 / 场景 / 意象 / 情绪 / 原话（逐字摘自原文，分散在六个脑区）</div>`;
+  }
+  document.getElementById('legend').innerHTML = lg;
+}
 
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
 let W = 0, H = 0, dpr = window.devicePixelRatio || 1;
 let view = { x: 0, y: 0, k: 1 };      // 世界→屏幕： sx = (wx*view.k) + view.x
-let hover = null, selected = null, matches = null, qtext = '';
+let hover = null, hoverShard = null, selected = null, matches = null, matchOrder = [], matchRank = new Map(), qtext = '';
 let stars = [];
 function resize() {
   dpr = window.devicePixelRatio || 1;
@@ -460,34 +606,98 @@ function resize() {
   fit();
 }
 function fit() {
-  const sx = W / 1560, sy = H / 1060;
-  view.k = Math.min(sx, sy) * 1.02;
+  const ww = mode === 'sea' ? 1500 : 1560, hh = mode === 'sea' ? 1000 : 1060;
+  const sx = W / ww, sy = H / hh;
+  view.k = Math.min(sx, sy) * (mode === 'sea' ? .84 : 1.02);
   view.x = W / 2; view.y = H / 2;
+}
+function setMode(m) {
+  mode = m;
+  document.getElementById('mode-sea').classList.toggle('on', m === 'sea');
+  document.getElementById('mode-cloud').classList.toggle('on', m === 'cloud');
+  document.getElementById('hint').textContent = m === 'sea'
+    ? '星海：点星岛放大 · 滚轮缩放 · 拖动平移 · 点星点看记忆 · 双击空白回全景 · Esc 取消选中'
+    : '星云：滚轮缩放 · 拖动平移 · 点星点看记忆 · Esc 取消选中';
+  renderLegend();
+  hover = null; hoverShard = null;
+  fit(); draw();
 }
 function w2s(x, y) { return [x * view.k + view.x, y * view.k + view.y]; }
 function s2w(x, y) { return [(x - view.x) / view.k, (y - view.y) / view.k]; }
 window.addEventListener('resize', resize);
 
-const searchNode = () => {
-  qtext = document.getElementById('q').value.trim();
-  if (!qtext) { matches = null; } else {
-    matches = new Set();
-    G.nodes.forEach(n => {
-      if (n.kind !== 'memory') return;
-      if ((n.text || '').toLowerCase().includes(qtext.toLowerCase()) || (n.label || '').toLowerCase().includes(qtext.toLowerCase())) matches.add(n.id);
-    });
+// 关键字检索：先用倒排索引拿候选（CJK 二元词 + 英文词），再补精确子串；
+// 不读整份上下文，也不把 1006 条原文全塞给模型。
+function idxTokens(s) {
+  s = (s || '').toLowerCase(); const out = [];
+  const cj = s.match(/[\u4e00-\u9fff]+/g) || [];
+  for (const run of cj) {
+    if (run.length === 1) out.push(run);
+    else for (let i = 0; i < run.length - 1; i++) out.push(run.slice(i, i + 2));
   }
+  const as = s.match(/[a-z][a-z0-9_.\-]+/g) || [];
+  for (const w of as) out.push(w);
+  return out;
+}
+function searchNode() {
+  qtext = document.getElementById('q').value.trim();
+  matchOrder = [];
+  matchRank = new Map();
+  if (!qtext) { matches = null; renderResults(); draw(); return; }
+  const q = qtext.toLowerCase();
+  const N = Math.max(1, MEM_NODES.length);
+  const score = new Map();
+  for (const t of Array.from(new Set(idxTokens(q)))) {
+    const post = KW[t];
+    if (!post) continue;
+    const idf = Math.log(1 + N / post.length);
+    for (const i of post) score.set(i, (score.get(i) || 0) + idf);
+  }
+  const terms = q.split(/\s+/).filter(Boolean);
+  MEM_NODES.forEach((n, i) => {
+    const tx = (n.text || '').toLowerCase(), lb = (n.label || '').toLowerCase();
+    if (tx.includes(q) || lb.includes(q)) score.set(i, (score.get(i) || 0) + 3.0 + (lb.includes(q) ? 1.5 : 0));
+    if (terms.length > 1) for (const term of terms) {
+      if (tx.includes(term)) score.set(i, (score.get(i) || 0) + 4.0);
+      if (lb.includes(term)) score.set(i, (score.get(i) || 0) + 1.5);
+    }
+  });
+  matches = new Set();
+  Array.from(score.entries()).sort((a, b) => b[1] - a[1]).forEach(([i]) => {
+    const n = MEM_NODES[i]; if (n) { matches.add(n.id); matchOrder.push(n.id); }
+  });
+  matchOrder.forEach((mid, rank) => matchRank.set(mid, rank));
+  renderResults();
   draw();
-};
+}
+function renderResults() {
+  if (!qtext) { resultsEl.style.display = 'none'; return; }
+  const panel = document.getElementById('panel');
+  if (!matches || !matchOrder.length) {
+    resultsEl.innerHTML = `<h4>关键字检索</h4><div class="none">没有找到跟「${esc(qtext)}」有关的记忆——换个词试试。</div>`;
+    resultsEl.style.display = 'block'; panel.style.display = 'none'; return;
+  }
+  const top = matchOrder.slice(0, 14).map((id, i) => {
+    const n = byId[id];
+    return `<div class="it" data-mid="${esc(id)}"><b>${i + 1}. ${esc(n.label)}</b><small>${esc(catLabel[n.track] || n.track)} · ${esc(n.date || '无日期')}</small></div>`;
+  }).join('');
+  resultsEl.innerHTML = `<h4>关键字检索 · 命中 ${matches.size} 条（显示前 ${Math.min(14, matchOrder.length)}）</h4>${top}`;
+  resultsEl.style.display = 'block'; panel.style.display = 'none';
+}
+resultsEl.addEventListener('click', e => {
+  const it = e.target.closest('.it'); if (!it) return;
+  const n = byId[it.getAttribute('data-mid')]; if (!n) return;
+  selected = n; showPanel(n); draw();
+});
 document.getElementById('q').addEventListener('input', searchNode);
 document.getElementById('q').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && matches && matches.size) {
-    const first = G.nodes.find(n => matches.has(n.id));
-    if (first) { selected = first; showPanel(first); }
+  if (e.key === 'Enter' && matchOrder.length) {
+    const first = byId[matchOrder[0]];
+    if (first) { selected = first; showPanel(first); draw(); }
   }
 });
 
-function draw(time) {
+function drawCloud(time) {
   ctx.clearRect(0, 0, W, H);
   // 背景
   const bg = ctx.createRadialGradient(W * .5, H * .45, 0, W * .5, H * .5, Math.max(W, H) * .75);
@@ -547,7 +757,8 @@ function draw(time) {
     ctx.fill();
     ctx.restore();
     const schemaLab = n.kind === 'schema' && (isHot || view.k > 1.45);
-    if (n.kind === 'category' || n.kind === 'term' || schemaLab || isHot || (matches && matches.has(n.id) && qtext)) {
+    const topMatch = matches && matches.has(n.id) && qtext && (matchRank.get(n.id) || 0) < 3;
+    if (n.kind === 'category' || n.kind === 'term' || schemaLab || isHot || topMatch) {
       ctx.font = n.kind === 'category' ? '600 14px "Microsoft YaHei",sans-serif' : (n.kind === 'schema' ? '11px "Microsoft YaHei",sans-serif' : '12px "Microsoft YaHei",sans-serif');
       ctx.fillStyle = n.kind === 'category' ? col : n.kind === 'term' ? '#ffe9a8' : n.kind === 'schema' ? '#f9a8d4' : '#e0f2fe';
       const tx = x, ty = n.kind === 'category' ? y + r + 17 : y - r - 7;
@@ -556,37 +767,133 @@ function draw(time) {
     }
     ctx.globalAlpha = 1;
   });
-  // 命中计数
   // 记忆碎片：选中一条记忆时，在它周围按脑区浮现（每片都是原文里的短线索）
-  if (selected && selected.kind === 'memory' && selected.fragments && selected.fragments.length) {
-    const [cx, cy] = w2s(selected.x, selected.y);
-    const rc = {}; (G.fragment_regions || []).forEach(r => rc[r.id] = r);
-    const byR = {};
-    selected.fragments.forEach(f => { (byR[f.r] = byR[f.r] || []).push(f); });
-    (G.fragment_regions || []).forEach((rg, ri) => {
-      const fs = byR[rg.id]; if (!fs) return;
-      const base = -Math.PI / 2 + ri * (Math.PI * 2 / G.fragment_regions.length);
-      fs.forEach((f, fi) => {
-        const ang = base + (fi - (fs.length - 1) / 2) * 0.22;
-        const rad = Math.max(46 * view.k, 34) + fi * 5;
-        const fx = cx + Math.cos(ang) * rad, fy = cy + Math.sin(ang) * rad;
-        ctx.strokeStyle = hexA(rg.color, .42); ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(fx, fy); ctx.stroke();
-        ctx.save(); ctx.shadowColor = rg.color; ctx.shadowBlur = 8; ctx.fillStyle = rg.color;
-        ctx.beginPath(); ctx.arc(fx, fy, 2.6, 0, 6.283); ctx.fill(); ctx.restore();
-        if (view.k >= 1.15) {   // 放大后才写碎片的名字，免得在总览里挤成一团
-          const lab = f.t.length > 14 ? f.t.slice(0, 13) + '…' : f.t;
-          ctx.font = '11px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'center';
-          ctx.fillStyle = '#e6f2ff'; ctx.shadowColor = '#000'; ctx.shadowBlur = 4;
-          ctx.fillText(lab, fx, fy - 6); ctx.shadowBlur = 0;
-        }
-      });
-    });
+  if (selected && selected.kind === 'memory') {
+    const hp = w2s(selected.x, selected.y);
+    drawFragHalo(selected, hp[0], hp[1]);
   }
   if (matches) {
     ctx.font = '13px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'right'; ctx.fillStyle = '#9fd8ef';
     ctx.fillText(`命中 ${matches.size} 条`, W - 20, H - 36);
   }
+}
+
+function drawFragHalo(sel, cx, cy) {
+  if (!sel || sel.kind !== 'memory' || !sel.fragments || !sel.fragments.length) return;
+  const byR = {};
+  sel.fragments.forEach(f => { (byR[f.r] = byR[f.r] || []).push(f); });
+  (G.fragment_regions || []).forEach((rg, ri) => {
+    const fs = byR[rg.id]; if (!fs) return;
+    const base = -Math.PI / 2 + ri * (Math.PI * 2 / G.fragment_regions.length);
+    fs.forEach((f, fi) => {
+      const ang = base + (fi - (fs.length - 1) / 2) * 0.22;
+      const rad = Math.max(46 * view.k, 34) + fi * 5;
+      const fx = cx + Math.cos(ang) * rad, fy = cy + Math.sin(ang) * rad;
+      ctx.strokeStyle = hexA(rg.color, .42); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(fx, fy); ctx.stroke();
+      ctx.save(); ctx.shadowColor = rg.color; ctx.shadowBlur = 8; ctx.fillStyle = rg.color;
+      ctx.beginPath(); ctx.arc(fx, fy, 2.6, 0, 6.283); ctx.fill(); ctx.restore();
+      if (view.k >= 1.15) {   // 放大后才写碎片的名字，免得在总览里挤成一团
+        const lab = f.t.length > 14 ? f.t.slice(0, 13) + '…' : f.t;
+        ctx.font = '11px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#e6f2ff'; ctx.shadowColor = '#000'; ctx.shadowBlur = 4;
+        ctx.fillText(lab, fx, fy - 6); ctx.shadowBlur = 0;
+      }
+    });
+  });
+}
+
+function drawSea(time) {
+  ctx.clearRect(0, 0, W, H);
+  const bg = ctx.createRadialGradient(W * .5, H * .45, 0, W * .5, H * .55, Math.max(W, H) * .8);
+  bg.addColorStop(0, '#071c33'); bg.addColorStop(.5, '#04101e'); bg.addColorStop(1, '#01050b');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  stars.forEach(s => {
+    const a = s.a * (0.7 + 0.3 * Math.sin((time || 0) / 900 + s.ph));
+    ctx.fillStyle = `rgba(160,210,240,${a})`;
+    ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r, 0, 6.283); ctx.fill();
+  });
+  // 淡淡的海流线，让“星海”有一点水在动的感觉
+  const t0 = (time || 0) / 1000;
+  for (let k = 0; k < 4; k++) {
+    ctx.strokeStyle = `rgba(86,170,224,${0.05 + k * 0.012})`; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let px = 0; px <= W; px += 24) {
+      const yy = H * (0.56 + k * 0.1) + Math.sin(px / 170 + t0 * 0.15 + k) * 16 + Math.sin(px / 61 + k * 2) * 4;
+      if (px === 0) ctx.moveTo(px, yy); else ctx.lineTo(px, yy);
+    }
+    ctx.stroke();
+  }
+  // 星片：一团一团的小星岛
+  for (const sh of shards) {
+    const [cx, cy] = w2s(sh.x, sh.y);
+    const rs = sh.r * view.k;
+    if (cx < -rs - 80 || cx > W + rs + 80 || cy < -rs - 80 || cy > H + rs + 80) continue;
+    const col = catColor[sh.track] || '#9bd8ff';
+    const g = ctx.createRadialGradient(cx, cy, rs * .15, cx, cy, rs * 2.1);
+    g.addColorStop(0, hexA(col, sh === hoverShard ? .26 : .13));
+    g.addColorStop(.55, hexA(col, sh === hoverShard ? .10 : .05));
+    g.addColorStop(1, hexA(col, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rs * 2.1, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = hexA(col, sh === hoverShard ? .8 : .34);
+    ctx.lineWidth = 1; ctx.setLineDash([2, 4]);
+    ctx.beginPath(); ctx.arc(cx, cy, rs, 0, 6.283); ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = '600 ' + (view.k > 1.5 ? 13 : 11) + 'px "Microsoft YaHei",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = hexA(col, .92); ctx.shadowColor = '#000'; ctx.shadowBlur = 4;
+    ctx.fillText(view.k > 1.25 ? (sh.label + ' · ' + sh.count) : sh.short, cx, cy - rs - 7); ctx.shadowBlur = 0;
+  }
+  // 星片内部的相近连线（很淡）
+  ctx.lineWidth = 1;
+  for (const e of G.edges) {
+    if (e.kind !== 'sim') continue;
+    const a = byId[e.s], b = byId[e.t];
+    if (!a || !b || a.track !== b.track || a.shard !== b.shard) continue;
+    const [ax, ay] = w2s(a.sx == null ? a.x : a.sx, a.sy == null ? a.y : a.sy);
+    const [bx, by] = w2s(b.sx == null ? b.x : b.sx, b.sy == null ? b.y : b.sy);
+    let alpha = .06;
+    if (selected && (e.s === selected.id || e.t === selected.id)) alpha = .35;
+    if (matches && !matches.has(a.id) && !matches.has(b.id)) alpha *= .25;
+    ctx.strokeStyle = hexA('#a78bfa', alpha);
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+  }
+  // 记忆星点
+  for (const n of MEM_NODES) {
+    const [x, y] = w2s(n.sx == null ? n.x : n.sx, n.sy == null ? n.y : n.sy);
+    if (x < -40 || x > W + 40 || y < -40 || y > H + 40) continue;
+    const r = Math.min(9, Math.max(1.6, (n.size || 2.5) * view.k * 0.9));
+    const isHot = selected === n || hover === n;
+    const dim = matches && !matches.has(n.id);
+    ctx.globalAlpha = dim ? .1 : (isHot ? 1 : Math.max(.35, Math.min(1, .35 + (n.strength || .8) * .65)));
+    const col = catColor[n.track] || '#9bd8ff';
+    ctx.save();
+    ctx.shadowColor = col; ctx.shadowBlur = isHot ? 22 : 6;
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(x, y, r * (isHot ? 1.5 : 1), 0, 6.283); ctx.fill();
+    ctx.restore();
+    if (isHot) {
+      ctx.globalAlpha = 1;
+      ctx.font = '12px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#e0f2fe'; ctx.shadowColor = '#000'; ctx.shadowBlur = 4;
+      ctx.fillText(n.label, x, y - r - 7); ctx.shadowBlur = 0;
+    }
+    ctx.globalAlpha = 1;
+  }
+  // 选中星点的碎片光环
+  if (selected && selected.kind === 'memory') {
+    const hp = w2s(selected.sx == null ? selected.x : selected.sx, selected.sy == null ? selected.y : selected.sy);
+    drawFragHalo(selected, hp[0], hp[1]);
+  }
+  if (matches) {
+    let shHit = 0;
+    shards.forEach(sh => { if (sh.members && sh.members.some(id => matches.has(id))) shHit++; });
+    ctx.font = '13px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'right'; ctx.fillStyle = '#9fd8ef';
+    ctx.fillText(`命中 ${matches.size} 条 · ${shHit} 个星片`, W - 20, H - 36);
+  }
+}
+
+function draw(time) {
+  if (mode === 'sea') drawSea(time); else drawCloud(time);
 }
 function hexA(hex, a) {
   const h = hex.replace('#', ''); const v = h.length === 3 ? h.split('').map(c => c + c).join('') : h;
@@ -595,6 +902,16 @@ function hexA(hex, a) {
 }
 function pick(mx, my) {
   let best = null, bd = 14;
+  if (mode === 'sea') {
+    bd = 10;
+    for (const n of MEM_NODES) {
+      const [x, y] = w2s(n.sx == null ? n.x : n.sx, n.sy == null ? n.y : n.sy);
+      const r = Math.max(6, (n.size || 2.5) * view.k * 1.5);
+      const d = Math.hypot(mx - x, my - y);
+      if (d < Math.max(bd, r)) { bd = Math.min(bd, d); best = n; }
+    }
+    return best;
+  }
   for (const n of G.nodes) {
     const [x, y] = w2s(n.x, n.y);
     const r = Math.max(7, n.size * view.k * (n.kind === 'memory' ? 1.6 : 1.2));
@@ -603,14 +920,35 @@ function pick(mx, my) {
   }
   return best;
 }
+function pickShard(mx, my) {
+  let best = null, bd = 1e9;
+  for (const sh of shards) {
+    const [x, y] = w2s(sh.x, sh.y);
+    const rs = sh.r * view.k + 8;
+    const d = Math.hypot(mx - x, my - y);
+    if (d <= rs && d < bd) { bd = d; best = sh; }
+  }
+  return best;
+}
+function zoomShard(sh) {
+  const targetK = Math.min(W, H) / (sh.r * 5.2);
+  view.k = Math.max(view.k, Math.min(6.5, Math.max(1.3, targetK)));
+  view.x = W / 2 - sh.x * view.k;
+  view.y = H / 2 - sh.y * view.k;
+  selected = null; showPanel(null); hover = null; hoverShard = null;
+  draw();
+}
 function showPanel(n) {
   const p = document.getElementById('panel');
   if (!n) { p.style.display = 'none'; return; }
+  const resEl = document.getElementById('results'); if (resEl) resEl.style.display = 'none';
   let html = `<span class="close" onclick="document.getElementById('panel').style.display='none'">✕</span>`;
   if (n.kind === 'memory') {
     const col = catColor[n.track] || '#9bd8ff';
     html += `<span class="badge" style="background:${col}">${catLabel[n.track] || n.track}</span>`;
     html += `<span class="meta">${n.date || '无日期'}</span>`;
+    const shInfo = shardById[n.shard];
+    if (shInfo) html += `<div class="rel">星片：<b>${esc(shInfo.label)}</b>（${shInfo.count} 条${shInfo.keywords && shInfo.keywords.length ? ' · 关键词 ' + shInfo.keywords.map(esc).join(' / ') : ''}）</div>`;
     html += `<h3>${esc(n.label)}</h3><div class="txt">${esc(n.text)}</div>`;
     const em = n.emotion || {};
     html += `<div class="rel">情绪：${esc(em.label || '平静')}（暖度 ${em.v == null ? 0 : em.v} · 强度 ${em.a == null ? 0 : em.a}） · 记忆强度 ${n.strength == null ? '?' : n.strength} · 被想起 ${n.recall_count || 0} 次</div>`;
@@ -656,25 +994,41 @@ window.addEventListener('mousemove', e => {
     view.x = drag.vx + dx; view.y = drag.vy + dy; draw(); return;
   }
   const n = pick(e.clientX, e.clientY);
-  if (n !== hover) { hover = n; cv.style.cursor = n ? 'pointer' : 'grab'; draw(); }
+  const sh = (!n && mode === 'sea') ? pickShard(e.clientX, e.clientY) : null;
+  if (n !== hover || sh !== hoverShard) { hover = n; hoverShard = sh; cv.style.cursor = (n || sh) ? 'pointer' : 'grab'; draw(); }
   const tip = document.getElementById('tooltip');
   if (n) {
     tip.style.display = 'block'; tip.style.left = (e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 12) + 'px';
     tip.innerHTML = `<b>${esc(n.label)}</b>${n.kind === 'memory' ? '<br><span style="color:#7ea9c4;font-size:11px">' + esc(catLabel[n.track] || '') + ' · ' + esc(n.date || '') + '</span>' : ''}`;
+  } else if (sh) {
+    tip.style.display = 'block'; tip.style.left = (e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 12) + 'px';
+    tip.innerHTML = `<b>${esc(sh.label)}</b><br><span style="color:#7ea9c4;font-size:11px">${esc(catLabel[sh.track] || sh.track)} · ${sh.count} 条${sh.keywords && sh.keywords.length ? ' · 关键词：' + esc(sh.keywords.join(' / ')) : ''}<br>点一下放大这片星岛</span>`;
   } else tip.style.display = 'none';
 });
 window.addEventListener('mouseup', e => {
-  if (drag) { const moved = drag.moved; drag = null; cv.classList.remove('drag'); if (!moved) { const n = pick(e.clientX, e.clientY); selected = n; showPanel(n); draw(); } }
+  if (drag) {
+    const moved = drag.moved; drag = null; cv.classList.remove('drag');
+    if (!moved) {
+      const n = pick(e.clientX, e.clientY);
+      if (n) { selected = n; showPanel(n); draw(); }
+      else if (mode === 'sea') {
+        const sh = pickShard(e.clientX, e.clientY);
+        if (sh) zoomShard(sh);
+        else { selected = null; showPanel(null); draw(); }
+      } else { selected = null; showPanel(null); draw(); }
+    }
+  }
 });
+cv.addEventListener('dblclick', () => { fit(); draw(); });
 cv.addEventListener('wheel', e => {
   e.preventDefault();
   const [wx, wy] = s2w(e.clientX, e.clientY);
-  const k = Math.max(.35, Math.min(6, view.k * (e.deltaY < 0 ? 1.12 : 0.89)));
+  const k = Math.max(.35, Math.min(8, view.k * (e.deltaY < 0 ? 1.12 : 0.89)));
   view.k = k; view.x = e.clientX - wx * k; view.y = e.clientY - wy * k; draw();
 }, { passive: false });
 window.addEventListener('keydown', e => { if (e.key === 'Escape') { selected = null; showPanel(null); draw(); } });
 function tick(t) { draw(t); requestAnimationFrame(tick); }
-resize(); requestAnimationFrame(tick);
+resize(); setMode('sea'); requestAnimationFrame(tick);
 </script></body></html>"""
 html = HTML.replace("__DATA__", json.dumps(graph, ensure_ascii=False).replace("</", "<\\/"))
 (OUT / "index.html").write_text(html, encoding="utf-8")
@@ -694,9 +1048,12 @@ lines.append("- 平均记忆强度：%.2f（带情绪、常被想起、重要轨
 lines.append("- 记忆碎片：%d 片，来自 %d / %d 条记忆（从原文逐字摘出，分散在六个脑区，只是线索不是新事实）" % (
     graph["stats"]["fragments"], graph["stats"]["fragments_covered"], graph["stats"]["memories"]))
 lines.append("  - 六区：" + " · ".join("%s %d" % (r["label"], graph["stats"]["fragment_regions"].get(r["id"], 0)) for r in FRAGMENT_REGIONS))
+lines.append("- 星海：%d 片星片（每个大块再按周/日切成的小块，太大的块再均分）；关键字倒排索引 %d 个词元" % (
+    graph["stats"]["shards"], graph["stats"]["keyword_terms"]))
 lines.append("")
 lines.append("## 怎么用")
-lines.append("- 看图：双击 `index.html`（滚轮缩放、拖动平移、点击星点看全文与出处、顶部搜索框可过滤）。")
+lines.append("- 看图：双击 `index.html`。默认是「星海」：每个大块再分成小星片（周/日，太大的再均分）；点星岛放大，点星点看全文与出处，双击空白回全景。右上角切到「星云」是原来的类别/主题枢纽、归拢概念与相似边视图。")
+lines.append("- 搜记忆：顶部搜索框与 `recall.py` 都先查关键字倒排索引（`keyword_index`），拿候选再打分；用相关度最高的几条原文代替读整份上下文。")
 lines.append("- 看碎片：点一条记忆，星点周围会按六个脑区（人物 / 时间 / 场景 / 意象 / 情绪 / 原话）浮出它的记忆碎片；面板里也列着。碎片全是原文里的字，不是概括；拼起来不像一整条，这是故意的——回原文和出处核对。")
 lines.append("- 想回忆：`python recall.py \"关键词\"` —— 返回最相关的记忆原文与出处。")
 lines.append("- 会联想：`recall.py` 会从直接命中出发沿相似边/同团关系/一起被想起过的共现边扩散；每次回忆会加强被想起的记忆，并记下这次一起想起的碎片线索。")
@@ -726,6 +1083,7 @@ except Exception:
     pass
 print("小澜的记忆星图已生成：")
 print("  memories:", graph["stats"]["memories"], " hubs:", graph["stats"]["hubs"], " edges:", graph["stats"]["edges"])
+print("  shards:", graph["stats"]["shards"], " keyword_terms:", graph["stats"]["keyword_terms"], " fragments:", graph["stats"]["fragments"])
 for c in graph["categories"]:
     print("  %-8s %-10s %3d 条" % (c["id"], c["label"], c["count"]))
 print("  top terms:", "、".join("%s(%d)" % (t["name"], t["count"]) for t in graph["terms"][:12]))

@@ -153,7 +153,19 @@ def search(q, top=8, track=None, reinforce=False):
         return [], []
     adj = neighbors()
     direct = {}
-    for n in MEM:
+    # 关键字倒排索引：先用查询词元查候选记忆，再只给候选打分。
+    # （索引缺失、或查询词元一个都没命中时，退回全量扫描；单字等短线索仍可被子串搜到。）
+    pool = MEM
+    kw = G.get("keyword_index") or {}
+    if kw:
+        cand = set()
+        for t, _w in toks:
+            for i in kw.get(t, []):
+                if 0 <= i < len(MEM):
+                    cand.add(i)
+        if cand:
+            pool = [MEM[i] for i in cand]
+    for n in pool:
         if track and n.get("track") != track:
             continue
         text = (n.get("text", "") + " " + n.get("label", "")).lower()
@@ -244,6 +256,8 @@ def show_stats():
     if st.get("fragments"):
         print("  记忆碎片 %d 片 · 来自 %d 条记忆 · 分散在六个脑区（人物/时间/场景/意象/情绪/原话）"
               % (st["fragments"], st.get("fragments_covered", 0)))
+    if st.get("shards"):
+        print("  星海 %d 片星片 · 关键字索引 %d 个词元" % (st["shards"], st.get("keyword_terms", 0)))
     for c in G["categories"]:
         print("  %-8s %-10s %4d 条   ← %s" % (c["id"], c["label"], c["count"], c["source"]))
     print("  主题枢纽：" + "、".join("%s(%d)" % (t["name"], t["count"]) for t in G["terms"][:18]))
