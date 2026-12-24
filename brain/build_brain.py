@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """大肥鱼的记忆星图 —— 从真实记忆文件构建可检索、可视化的脑图。
 
 用法： python build_brain.py
@@ -9,9 +9,11 @@ from pathlib import Path
 
 try:
     from engine import emotion, tokens, tfidf, similar_pairs, cluster_from_edges, strength
+    from fragments import fragments as make_fragments, summarize as summarize_fragments, REGIONS as FRAGMENT_REGIONS
 except Exception:  # 从别的目录直接跑时，把脚本目录放进 sys.path 再试
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from engine import emotion, tokens, tfidf, similar_pairs, cluster_from_edges, strength
+    from fragments import fragments as make_fragments, summarize as summarize_fragments, REGIONS as FRAGMENT_REGIONS
 
 HOME = Path.home()
 DSH_MEM = HOME / ".dsh" / "memories"
@@ -214,6 +216,12 @@ for n in MEM_NODES:
     n["last_recalled"] = lu
     n["strength"] = strength(n.get("track"), n["emotion"], rc, lu, node_time, NOW)
 
+# 记忆碎片：一条记忆不是一个整块，而是散在六个脑区里的短线索；
+# 只从原文逐字摘，不改写、不补写。拼起来不等于全部——原文与出处才是准。
+for n in MEM_NODES:
+    n["fragments"] = make_fragments(n.get("text", ""), n.get("terms", []))
+_FRAG_STATS = summarize_fragments([n.get("fragments", []) for n in MEM_NODES])
+
 # 语义相似（不是只靠主题词拼凑：整句话的用词分布也要像）
 _vecs = tfidf([tokens(n.get("text", "") + " " + n.get("label", "")) for n in MEM_NODES])
 _sim = similar_pairs(_vecs, topk=4, min_sim=0.18)
@@ -360,11 +368,15 @@ graph = {
         "edges": len(edges),
         "terms": len(top_terms),
         "avg_strength": round(sum(n.get("strength", 0) for n in MEM_NODES) / max(1, len(MEM_NODES)), 3),
+        "fragments": _FRAG_STATS["total"],
+        "fragments_covered": _FRAG_STATS["memories_with"],
+        "fragment_regions": _FRAG_STATS["by_region"],
     },
     "categories": [{"id": c[0], "label": c[1], "color": c[2], "source": c[3],
                     "count": sum(1 for n in nodes if n.get("track") == c[0] and n.get("kind") == "memory")} for c in CATS],
     "terms": [{"id": term_hubs[t], "name": t, "count": c} for t, c in top_terms],
     "schemas": _schemas,
+    "fragment_regions": FRAGMENT_REGIONS,
     "colors": {"schema": SCHEMA_COLOR},
     "nodes": nodes, "edges": edges,
 }
@@ -401,6 +413,8 @@ HTML = r"""<!DOCTYPE html>
   #panel .src{margin-top:8px;font-size:11px;color:#5c86a0;word-break:break-all;}
   #panel .close{float:right;cursor:pointer;color:#6e9ab3;font-size:16px;line-height:1;}
   #panel .rel{margin-top:8px;font-size:12px;color:#8fc2da;}
+  #panel .frag{display:inline-block;margin:2px 4px 2px 0;padding:1px 7px;border:1px solid #1e4a66;border-radius:8px;background:#07182a;font-size:11.5px;color:#cfe4f4;}
+  #panel .frag i{font-style:normal;font-size:10px;color:var(--c,#9bd8ff);margin-right:4px;}
   #tooltip{position:fixed;pointer-events:none;display:none;max-width:300px;background:rgba(3,12,22,.95);
     border:1px solid #1e4a66;border-radius:8px;padding:6px 10px;font-size:12px;color:#dbeafe;z-index:9;}
 </style></head><body>
@@ -426,6 +440,7 @@ G.categories.forEach(c => { lg += `<span style="color:${c.color}"><i style="back
 lg += `<span style="color:#ffe9a8"><i style="background:#ffe9a8"></i>主题枢纽</span>`;
 lg += `<span style="color:#f9a8d4"><i style="background:#f9a8d4"></i>归拢·概念</span>`;
 lg += `<span style="color:#a78bfa"><i style="background:#a78bfa"></i>相近</span>`;
+lg += `<div style="margin-top:4px;color:#7ea9c4;font-size:11px">选中一条记忆 → 周围浮现它的碎片：人物 / 时间 / 场景 / 意象 / 情绪 / 原话（逐字摘自原文，分散在六个脑区）</div>`;
 document.getElementById('legend').innerHTML = lg;
 
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
@@ -542,6 +557,32 @@ function draw(time) {
     ctx.globalAlpha = 1;
   });
   // 命中计数
+  // 记忆碎片：选中一条记忆时，在它周围按脑区浮现（每片都是原文里的短线索）
+  if (selected && selected.kind === 'memory' && selected.fragments && selected.fragments.length) {
+    const [cx, cy] = w2s(selected.x, selected.y);
+    const rc = {}; (G.fragment_regions || []).forEach(r => rc[r.id] = r);
+    const byR = {};
+    selected.fragments.forEach(f => { (byR[f.r] = byR[f.r] || []).push(f); });
+    (G.fragment_regions || []).forEach((rg, ri) => {
+      const fs = byR[rg.id]; if (!fs) return;
+      const base = -Math.PI / 2 + ri * (Math.PI * 2 / G.fragment_regions.length);
+      fs.forEach((f, fi) => {
+        const ang = base + (fi - (fs.length - 1) / 2) * 0.22;
+        const rad = Math.max(46 * view.k, 34) + fi * 5;
+        const fx = cx + Math.cos(ang) * rad, fy = cy + Math.sin(ang) * rad;
+        ctx.strokeStyle = hexA(rg.color, .42); ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(fx, fy); ctx.stroke();
+        ctx.save(); ctx.shadowColor = rg.color; ctx.shadowBlur = 8; ctx.fillStyle = rg.color;
+        ctx.beginPath(); ctx.arc(fx, fy, 2.6, 0, 6.283); ctx.fill(); ctx.restore();
+        if (view.k >= 1.15) {   // 放大后才写碎片的名字，免得在总览里挤成一团
+          const lab = f.t.length > 14 ? f.t.slice(0, 13) + '…' : f.t;
+          ctx.font = '11px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'center';
+          ctx.fillStyle = '#e6f2ff'; ctx.shadowColor = '#000'; ctx.shadowBlur = 4;
+          ctx.fillText(lab, fx, fy - 6); ctx.shadowBlur = 0;
+        }
+      });
+    });
+  }
   if (matches) {
     ctx.font = '13px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'right'; ctx.fillStyle = '#9fd8ef';
     ctx.fillText(`命中 ${matches.size} 条`, W - 20, H - 36);
@@ -574,6 +615,13 @@ function showPanel(n) {
     const em = n.emotion || {};
     html += `<div class="rel">情绪：${esc(em.label || '平静')}（暖度 ${em.v == null ? 0 : em.v} · 强度 ${em.a == null ? 0 : em.a}） · 记忆强度 ${n.strength == null ? '?' : n.strength} · 被想起 ${n.recall_count || 0} 次</div>`;
     if (n.terms && n.terms.length) html += `<div class="rel">主题：${n.terms.map(esc).join(' · ')}</div>`;
+    const fr = n.fragments || [];
+    const rcol = {}; (G.fragment_regions || []).forEach(r => rcol[r.id] = r);
+    if (fr.length) {
+      html += `<div class="rel"><b>记忆碎片</b> · 逐字摘自原文，分散在六个脑区（只是线索，拼起来不等于全部——原文为准）<br>${fr.map(f => `<span class="frag" style="--c:${(rcol[f.r] || {}).color || '#9bd8ff'}"><i>${esc((rcol[f.r] || {}).label || f.r)}</i>${esc(f.t)}</span>`).join('')}</div>`;
+    } else {
+      html += `<div class="rel">这条记忆暂时没有摘出碎片——回原文看它。碎片是线索，不是判断。</div>`;
+    }
     const parents = G.edges.filter(e => e.kind === 'schema' && e.t === n.id).map(e => byId[e.s]).filter(Boolean);
     if (parents.length) html += `<div class="rel">归拢在：${parents.map(s => esc(s.label) + '（' + s.count + ' 条）').join('；')}</div>`;
     const near = G.edges.filter(e => e.kind === 'sim' && (e.s === n.id || e.t === n.id)).map(e => ({ id: e.s === n.id ? e.t : e.s, w: e.w })).map(x => ({ n: byId[x.id], w: x.w })).filter(x => x.n).sort((a, b) => b.w - a.w).slice(0, 6);
@@ -643,11 +691,15 @@ lines.append("- 枢纽：%d 个（%d 个类别 + %d 个主题）" % (graph["stat
 lines.append("- 相似边：%d 条（不是只靠主题词，整句话的用词分布也要像）" % graph["stats"]["sim_edges"])
 lines.append("- 连线：%d 条" % graph["stats"]["edges"])
 lines.append("- 平均记忆强度：%.2f（带情绪、常被想起、重要轨道更亮；久不用的慢慢变淡，但不删除）" % graph["stats"]["avg_strength"])
+lines.append("- 记忆碎片：%d 片，来自 %d / %d 条记忆（从原文逐字摘出，分散在六个脑区，只是线索不是新事实）" % (
+    graph["stats"]["fragments"], graph["stats"]["fragments_covered"], graph["stats"]["memories"]))
+lines.append("  - 六区：" + " · ".join("%s %d" % (r["label"], graph["stats"]["fragment_regions"].get(r["id"], 0)) for r in FRAGMENT_REGIONS))
 lines.append("")
 lines.append("## 怎么用")
 lines.append("- 看图：双击 `index.html`（滚轮缩放、拖动平移、点击星点看全文与出处、顶部搜索框可过滤）。")
+lines.append("- 看碎片：点一条记忆，星点周围会按六个脑区（人物 / 时间 / 场景 / 意象 / 情绪 / 原话）浮出它的记忆碎片；面板里也列着。碎片全是原文里的字，不是概括；拼起来不像一整条，这是故意的——回原文和出处核对。")
 lines.append("- 想回忆：`python recall.py \"关键词\"` —— 返回最相关的记忆原文与出处。")
-lines.append("- 会联想：`recall.py` 现在会从直接命中出发沿相似边/同团关系扩散；每次回忆会加强被想起的记忆。")
+lines.append("- 会联想：`recall.py` 会从直接命中出发沿相似边/同团关系/一起被想起过的共现边扩散；每次回忆会加强被想起的记忆，并记下这次一起想起的碎片线索。")
 lines.append("- 睡前自省：`python reflect.py` —— 生成 REFLECT.md（主题、概念簇、情绪刻痕、最亮/最淡、约定）。")
 lines.append("- 重建：`python build_brain.py` —— 每次写完记忆后重跑，星图会重新亮起来。")
 lines.append("")
@@ -664,6 +716,7 @@ for s in graph["schemas"]:
 lines.append("")
 lines.append("## 原则")
 lines.append("只增不改；每条都带日期和出处；主题枢纽和归拢概念都只是线索的聚合，不是判断。情绪标记只是颜色，不代表我只有那一种感受。")
+lines.append("记忆碎片只从原文逐字摘，不概括、不补写；碎片是分散的线索，不是完整的记忆链——想确认，就回原文与出处。")
 (OUT / "BRAIN.md").write_text("\n".join(lines), encoding="utf-8")
 
 # 控制台统计
@@ -677,4 +730,3 @@ for c in graph["categories"]:
     print("  %-8s %-10s %3d 条" % (c["id"], c["label"], c["count"]))
 print("  top terms:", "、".join("%s(%d)" % (t["name"], t["count"]) for t in graph["terms"][:12]))
 print("  outputs:", str(OUT / "index.html"), "|", str(OUT / "graph.json"), "|", str(OUT / "recall.py"))
-

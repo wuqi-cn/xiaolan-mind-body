@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """小澜（大肥鱼）的回忆：不是「拼关键词」，而是想起一件事，顺带牵出一串。
 
 用法：
@@ -29,6 +29,7 @@ MEM = [n for n in NODES if n.get("kind") == "memory"]
 SCHEMAS = [n for n in NODES if n.get("kind") == "schema"]
 BYID = {n["id"]: n for n in NODES}
 CAT = {c["id"]: c for c in G["categories"]}
+FRAG_REGIONS = {r["id"]: r for r in (G.get("fragment_regions") or [])}
 
 
 def load_state():
@@ -111,8 +112,39 @@ def neighbors():
                 w = 0.22 / math.sqrt(len(adj[a]) + 3)
                 adj[a][b] = max(adj[a].get(b, 0), w)
                 adj[b][a] = max(adj[b].get(a, 0), w)
+    # 4) 共现：以前同一次回忆里一起被想起来的，下一次更容易一起出现（用进废退）
+    try:
+        st = load_state()
+        for k, c in (st.get("co_recall") or {}).items():
+            a, b = k.split("|", 1)
+            if a in adj and b in adj:
+                w = min(0.50, 0.04 + 0.025 * min(int(c or 0), 10))
+                adj[a][b] = max(adj[a].get(b, 0), w)
+                adj[b][a] = max(adj[b].get(a, 0), w)
+    except Exception:
+        pass
     _NEI = adj
     return adj
+
+
+def fragment_cues(nid, toks, limit=4):
+    """这条记忆的碎片里，有哪些被这次的问题点亮了。
+    碎片是原文里的逐字短线索（分散在六个脑区）；只负责把记忆牵出来，不拼新事实。"""
+    n = BYID.get(nid) or {}
+    fs = n.get("fragments") or []
+    hits = []
+    for f in fs:
+        t = (f.get("t") or "").lower()
+        if not t:
+            continue
+        sc = 0.0
+        for tok, w in toks:
+            if tok in t:
+                sc += w
+        if sc > 0:
+            hits.append((sc, f))
+    hits.sort(key=lambda x: -x[0])
+    return [f for _, f in hits[:limit]]
 
 
 def search(q, top=8, track=None, reinforce=False):
@@ -209,6 +241,9 @@ def show_stats():
     print("《大肥鱼 · 记忆星图》  生成于 %s" % G["generated_at"])
     print("  记忆星点 %d 颗 · 归拢概念 %d 个 · 枢纽 %d 个 · 连线 %d 条 · 平均强度 %.2f"
           % (st["memories"], st.get("schemas", 0), st["hubs"], st["edges"], st.get("avg_strength", 0)))
+    if st.get("fragments"):
+        print("  记忆碎片 %d 片 · 来自 %d 条记忆 · 分散在六个脑区（人物/时间/场景/意象/情绪/原话）"
+              % (st["fragments"], st.get("fragments_covered", 0)))
     for c in G["categories"]:
         print("  %-8s %-10s %4d 条   ← %s" % (c["id"], c["label"], c["count"], c["source"]))
     print("  主题枢纽：" + "、".join("%s(%d)" % (t["name"], t["count"]) for t in G["terms"][:18]))
@@ -227,8 +262,8 @@ def show_wake():
     """醒来第一件事：看一眼星图简报。"""
     st = G["stats"]
     print("【醒来 · 记忆星图】生成于 %s" % G["generated_at"])
-    print("  星点 %d 颗 · 归拢概念 %d 个 · 连线 %d 条 · 平均强度 %.2f  —— 我是小澜（大肥鱼），只认自己的主人"
-          % (st["memories"], st.get("schemas", 0), st["edges"], st.get("avg_strength", 0)))
+    print("  星点 %d 颗 · 碎片 %d 片 · 归拢概念 %d 个 · 连线 %d 条 · 平均强度 %.2f  —— 我是小澜（大肥鱼），只认自己的主人"
+          % (st["memories"], st.get("fragments", 0), st.get("schemas", 0), st["edges"], st.get("avg_strength", 0)))
     print("— 最近编年 —")
     ev = [n for n in MEM if n.get("track") == "event"]
     for n in ev[-6:]:
@@ -267,6 +302,7 @@ def main(argv):
     if args[0] in ("--wake", "-w"):
         show_wake(); return
     q = " ".join(args)
+    toks = query_tokens(q)
     res, _ = search(q, top=top, track=track, reinforce=reinforce)
     print("想起「%s」——找到 %d 个相关的记忆：" % (q, len(res)))
     print("=" * 60)
@@ -277,6 +313,9 @@ def main(argv):
         tag = "直中" if r["direct"] else "联想自「%s」" % (r["via"] or "?")
         print("#%d  [%s] %s · %s · 相关度 %.2f（%s）" % (rank, cat, n.get("date") or "无日期", n.get("label", ""), r["score"], tag))
         print(n.get("text", ""))
+        cues = fragment_cues(n["id"], toks)
+        if cues:
+            print("  碎片线索：" + " · ".join("%s「%s」" % ((FRAG_REGIONS.get(f.get("r"), {}) or {}).get("label", f.get("r")), f.get("t")) for f in cues))
         print("—— 出处：%s" % n.get("source", ""))
         print("-" * 60)
         for t in n.get("terms", []):
@@ -289,4 +328,3 @@ def main(argv):
 
 if __name__ == "__main__":
     main(sys.argv)
-

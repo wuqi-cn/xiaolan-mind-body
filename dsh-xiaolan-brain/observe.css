@@ -3,7 +3,7 @@
    Base: Fisharium src/styles.css — MIT License, Copyright (c) 2026 GC7.
    Upstream: https://github.com/WLXB-GC7/fisharium (preview 0.12.1)
    We copied src/styles.css as the base, then appended xiaolan-specific styles
-   (room/whale SVG layers, source chips, sparkline, detail/about layouts, responsive
+   (room SVG + 小澜立绘图层, source chips, sparkline, detail/about layouts, responsive
    rules). See THIRD_PARTY_NOTICES.md and README "界面借鉴与出处".
    ========================================================================== */
 /* Fisharium 鱼境 v0 — plugin-local styles.
@@ -770,20 +770,41 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 
 .xlh-center { z-index: 1; }
 .xlh-art { min-height: 300px; }
-.xlh-whale { position: absolute; left: 50%; top: 48%; width: min(52%, 520px); transform: translate(-50%, -50%); z-index: 1; pointer-events: none; filter: drop-shadow(0 20px 28px rgba(0, 5, 16, .55)); }
-.xlh-whale svg { display: block; width: 100%; height: auto; overflow: visible; }
-.fh-motion-on .xlh-whale svg { animation: xlh-bob 7.5s ease-in-out infinite; }
-.fh-motion-on .xlh-bubble { animation: xlh-bubble 6.5s ease-in-out infinite; }
-.fh-motion-on .xlh-bubble:nth-of-type(2) { animation-delay: -2.3s; animation-duration: 8.1s; }
-.fh-motion-on .xlh-bubble:nth-of-type(3) { animation-delay: -4.1s; animation-duration: 7.2s; }
-@keyframes xlh-bob { 0%, 100% { transform: translateY(0) rotate(-.6deg); } 50% { transform: translateY(-8px) rotate(.6deg); } }
-@keyframes xlh-bubble { 0% { transform: translateY(0); opacity: .15; } 30% { opacity: .65; } 100% { transform: translateY(-34px); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .xlh-whale svg, .xlh-whale svg, .xlh-bubble { animation: none !important; } }
+/* 主视觉：小澜本人的立绘（/xiaolan-body/art.jpg，本地私有原图，带可见水印）。
+   图按原始 933×1400 比例完整显示，不裁切、不重绘、不遮住水印；只用顶部渐隐、
+   圆角、外发光和轻浮动融入观察室。加载失败时由 .is-failed 切到「澜」字徽记。 */
+.xlh-portrait { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.xlh-portrait-img {
+  display: block; width: auto; height: calc(100% - 18px); max-height: calc(100% - 18px); max-width: min(92%, 540px);
+  object-fit: contain; border-radius: 18px 18px 4px 4px;
+  box-shadow: 0 0 0 1px rgba(155, 215, 255, .22), 0 0 42px rgba(82, 160, 255, .26), 0 22px 40px rgba(0, 0, 0, .55);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 5.5%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 5.5%);
+  user-select: none;
+}
+.fh-motion-on .xlh-portrait-img { animation: xlh-float 7.5s ease-in-out infinite; }
+@keyframes xlh-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+.xlh-portrait-fallback { display: none; flex-direction: column; align-items: center; gap: 9px; text-align: center; }
+.xlh-portrait.is-failed .xlh-portrait-img { display: none; }
+.xlh-portrait.is-failed .xlh-portrait-fallback { display: flex; }
+.xlh-portrait-emblem {
+  position: relative; display: grid; place-items: center; width: clamp(150px, 16cqw, 224px); aspect-ratio: 1; margin-bottom: 4px;
+  border: 1px solid rgba(160, 218, 255, .36); border-radius: 50%;
+  background: radial-gradient(circle at 50% 42%, rgba(110, 184, 255, .28), rgba(17, 44, 74, .55) 58%, rgba(6, 16, 30, .72) 100%);
+  box-shadow: 0 0 46px rgba(86, 160, 255, .24), inset 0 0 38px rgba(125, 200, 255, .12);
+}
+.xlh-portrait-emblem::before { content: ""; position: absolute; inset: -14px; border: 1px dashed rgba(150, 210, 255, .32); border-radius: 50%; }
+.xlh-portrait-emblem b { font: 600 clamp(60px, 6.4cqw, 96px)/1 var(--fh-display); color: #dcefff; text-shadow: 0 0 24px rgba(128, 200, 255, .6); }
+.xlh-portrait-title { font-family: var(--fh-display); font-size: 15px; letter-spacing: .18em; color: #e6f4ff; }
+.xlh-portrait-note { font: 500 10px/1.5 var(--fh-mono); letter-spacing: .06em; color: rgba(178, 208, 234, .74); }
+@media (prefers-reduced-motion: reduce) { .xlh-portrait-img { animation: none !important; } }
 
 .xlh-caption { margin-top: -10px; }
 .xlh-capmood { font-family: var(--fh-sans); font-size: 14px; font-weight: 600; color: #ecf7ff; }
 .xlh-capmeta { flex-wrap: wrap; row-gap: 2px; }
 .xlh-capmeta .xlh-sep { opacity: .45; }
+/* 立绘占住中间之后，窗口编号挪到左下角并折成两行，避免被立绘盖住。 */
+.xlh-root .fh-wincode { left: 2%; bottom: 8%; max-width: 180px; white-space: normal; line-height: 1.65; letter-spacing: .06em; }
 
 .xlh-dockchip[data-s="live"] .fh-dockdot, .xlh-dockchip .fh-dockdot { box-shadow: 0 0 7px var(--c); }
 .xlh-dockchip { color: #e3f1fd; }
@@ -860,7 +881,6 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 @container fhroot (max-width: 1160px) {
   .xlh-root .fh-stage { padding: 12px 16px 10px; gap: 7px; }
   .xlh-root .fh-main { grid-template-columns: minmax(166px, 196px) minmax(0, 1fr) minmax(184px, 216px); gap: 14px; }
-  .xlh-root .xlh-whale { width: min(50%, 430px); }
   .xlh-root .fh-lifebrand h1 { font-size: 16px; }
   .xlh-root .xlh-hudtop { gap: 8px; }
   .xlh-root .xlh-caption { margin-top: -12px; }
@@ -868,8 +888,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 @container fhroot (max-width: 980px) {
   .xlh-root .fh-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .xlh-root .fh-center { grid-column: 1 / -1; order: -1; min-height: 330px; }
-  .xlh-root .xlh-whale { width: min(44%, 360px); }
-  .xlh-root .xlh-art { min-height: 250px; }
+  .xlh-root .xlh-art { min-height: 320px; }
   .xlh-root .xlh-hudfoot { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .xlh-root .xlh-dockitems { flex-wrap: wrap; }
   .xlh-root .fh-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 0; }

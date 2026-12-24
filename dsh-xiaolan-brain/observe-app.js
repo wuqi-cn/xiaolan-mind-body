@@ -5,7 +5,8 @@
  * 不读写浏览器本地存储、不访问外网、不引入 CDN/远程字体。
  *
  * 界面布局与基础样式移植自 Fisharium（MIT，Copyright (c) 2026 GC7）；
- * 四层映射、槽位/缺值语义、房间与蓝鲸 SVG、sparkline 与详情页是本仓库新增。
+ * 四层映射、槽位/缺值语义、房间 SVG、小澜立绘的加载/降级、sparkline 与详情页是本仓库新增。
+ * 主视觉立绘来自同源只读路由 /xiaolan-body/art.jpg（本地私有，不随仓库分发）。
  */
 import {
   LAYER_IDS, normalizeState, fmtNumber, kindLabel, statusInfo,
@@ -22,7 +23,8 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 const attr = esc
 
 // ---------------------------------------------------------------------------
-// 静态插画与 SVG：房间 + 蓝鲸大肥鱼 + 源自 Fisharium 的环形 HUD / 轨道符号
+// 静态插画与 SVG：房间背景 + 源自 Fisharium 的环形 HUD / 轨道符号。
+// 主视觉是小澜本人的立绘（/xiaolan-body/art.jpg），不再用自绘鲸鱼代替。
 // ---------------------------------------------------------------------------
 
 const ROOM_SVG = `<svg class="xlh-roomart" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -64,31 +66,6 @@ const ROOM_SVG = `<svg class="xlh-roomart" viewBox="0 0 1600 900" preserveAspect
   <ellipse cx="800" cy="790" rx="500" ry="42" fill="#1d6497" opacity=".14"/>
 </g>
 <g fill="#12384b" opacity=".8"><path d="M470 650 C480 600 500 570 520 548 C512 586 518 616 532 650 Z"/><path d="M470 650 C462 612 450 592 432 574 C446 602 442 628 438 650 Z"/></g>
-</svg>`
-
-const WHALE_SVG = `<svg viewBox="0 0 600 330" role="img" aria-label="蓝鲸大肥鱼">
-<defs>
-  <radialGradient id="xlhGlow" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#8fd6ff" stop-opacity=".42"/><stop offset="55%" stop-color="#4c8fd8" stop-opacity=".12"/><stop offset="100%" stop-color="#0a1a2e" stop-opacity="0"/></radialGradient>
-  <linearGradient id="xlhBody" x1="0" y1="0" x2=".25" y2="1"><stop offset="0%" stop-color="#a7defd"/><stop offset="42%" stop-color="#5a9fe0"/><stop offset="100%" stop-color="#28558f"/></linearGradient>
-  <linearGradient id="xlhBelly" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#e3f6ff" stop-opacity=".96"/><stop offset="100%" stop-color="#a9d5ee" stop-opacity=".7"/></linearGradient>
-  <linearGradient id="xlhFin" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4f90d8"/><stop offset="100%" stop-color="#1e4377"/></linearGradient>
-</defs>
-<ellipse cx="300" cy="170" rx="245" ry="150" fill="url(#xlhGlow)"/>
-<g opacity=".85">
-  <circle class="xlh-bubble" cx="238" cy="72" r="5" fill="none" stroke="#a9e6ff" stroke-opacity=".55"/>
-  <circle class="xlh-bubble" cx="262" cy="52" r="3.2" fill="none" stroke="#a9e6ff" stroke-opacity=".45"/>
-  <circle class="xlh-bubble" cx="218" cy="40" r="2.2" fill="#bdeeff" fill-opacity=".5"/>
-</g>
-<path d="M430 160 C472 140 494 108 522 78 C512 112 516 150 548 178 C516 180 496 198 480 232 C458 198 442 182 420 176 Z" fill="url(#xlhFin)" opacity=".96"/>
-<path d="M250 70 C258 44 278 28 304 20 C292 42 292 56 298 74 Z" fill="url(#xlhFin)"/>
-<path d="M88 170 C88 104 146 66 250 66 C352 66 420 108 442 164 C454 196 446 224 418 240 C382 260 322 256 292 242 C250 256 186 248 140 224 C108 208 88 192 88 170 Z" fill="url(#xlhBody)" stroke="rgba(208,240,255,.45)" stroke-width="1.2"/>
-<path d="M112 190 C152 222 220 232 288 224 C326 240 366 244 404 232 C380 252 322 256 292 242 C250 256 186 248 140 224 C126 217 116 204 112 190 Z" fill="url(#xlhBelly)" opacity=".82"/>
-<path d="M286 218 C306 244 330 262 360 272 C344 246 340 224 342 204 Z" fill="url(#xlhFin)" opacity=".92"/>
-<g fill="#dff5ff" opacity=".26"><circle cx="312" cy="118" r="5"/><circle cx="342" cy="138" r="3.6"/><circle cx="366" cy="118" r="2.6"/><circle cx="286" cy="140" r="2.8"/></g>
-<circle cx="170" cy="154" r="9.5" fill="#07182d"/><circle cx="166.5" cy="150.5" r="3" fill="#f2fcff"/>
-<path d="M138 181 C148 194 166 199 183 193" fill="none" stroke="#0b2544" stroke-width="3.4" stroke-linecap="round"/>
-<ellipse cx="210" cy="180" rx="18" ry="9" fill="#ff9fc7" opacity=".32"/>
-<ellipse cx="250" cy="88" rx="7" ry="3" fill="#163c65" opacity=".7"/>
 </svg>`
 
 // Fisharium client-template.js 的 550W 环形 HUD 几何（MIT）；水印文字改为 XIAOLAN。
@@ -211,7 +188,7 @@ function overviewHeader(m) {
   return `<header class="fh-hudtop xlh-hudtop fh-anim-drop">
     <div class="fh-lifebrand">
       <div class="fh-eye" aria-hidden="true"><i></i></div>
-      <div><h1>大肥鱼观察窗 <small>XIAOLAN</small></h1><p>DEEP-SEA LIFE OBSERVATORY · READ ONLY</p></div>
+      <div><h1>小澜观察窗 <small>XIAOLAN</small></h1><p>DEEP-SEA LIFE OBSERVATORY · READ ONLY</p></div>
     </div>
     <div class="fh-sysname"><span class="fh-sys-tag">L0 — OVERVIEW</span><strong>四层生命</strong><span class="fh-sys-day">// ${esc(m.generatedText)}</span></div>
     <div class="fh-hudright">
@@ -266,7 +243,7 @@ function renderOverview() {
     </div>`).join('')}</div>`
   }
 
-  return `<section class="fh-stage xlh-stage fh-anim-fade" aria-label="小澜观察窗总览：深色房间、蓝鲸大肥鱼与四层只读状态">
+  return `<section class="fh-stage xlh-stage fh-anim-fade" aria-label="小澜观察窗总览：深色观察室、小澜立绘与四层只读状态">
     ${ROOM_SVG}
     <div class="fh-veil" aria-hidden="true" style="--fh-veil-extra:.16"></div>
     <div class="xlh-roomshade" aria-hidden="true"></div>
@@ -297,10 +274,17 @@ function renderOverview() {
           <span class="fh-wincode" aria-hidden="true">XIAOLAN // OBSERVATION WINDOW // ${esc(m.generatedText)}</span>
           <i class="fh-scanline" aria-hidden="true"></i>
           <div class="fh-pethalo" aria-hidden="true"></div>
-          <div class="xlh-whale">${WHALE_SVG}</div>
+          <div class="xlh-portrait" data-art>
+            <img class="xlh-portrait-img" src="/xiaolan-body/art.jpg" width="933" height="1400" alt="小澜 · 蓝发鲸耳女仆立绘（豆包 AI 生成）" decoding="async" draggable="false">
+            <div class="xlh-portrait-fallback" role="img" aria-label="小澜立绘未加载：本地立绘不随仓库分发">
+              <div class="xlh-portrait-emblem" aria-hidden="true"><b>澜</b></div>
+              <strong class="xlh-portrait-title">立绘未加载</strong>
+              <span class="xlh-portrait-note">本地立绘不随仓库分发</span>
+            </div>
+          </div>
         </div>
         <div class="fh-caption xlh-caption">
-          <div class="fh-capname"><b>大肥鱼</b><span class="xlh-capmood">${esc(moodText)}</span></div>
+          <div class="fh-capname"><b>小澜</b><span class="xlh-capmood">${esc(moodText)}</span></div>
           <div class="fh-capsub">XIAOLAN // FOUR-LAYER LIFE OBSERVATORY</div>
           <div class="fh-capmeta"><span>概念仿生 · 非医学模型</span><span class="xlh-sep">/</span><span>只读 · 本地</span><span class="xlh-sep">/</span><span>${esc(m.source.kindLabel)}</span></div>
         </div>
@@ -409,7 +393,7 @@ function renderAbout() {
         <ul>
           <li>四层映射与槽位/缺值语义：<code>observe-data.js</code>（纯数据，不碰 DOM）。</li>
           <li>页面渲染、hash 路由与只读获取：<code>observe-app.js</code>。</li>
-          <li>房间与蓝鲸大肥鱼是本页自绘 SVG 插画（未取自任何第三方素材）。</li>
+          <li>房间背景是本页自绘 SVG（未取自任何第三方素材）；主视觉是小澜的豆包 AI 生成全身立绘（本地私有 <code>mind/body/art.jpg</code>，原图带可见「豆包AI生成」水印，不随仓库分发），由同源只读路由 <code>/xiaolan-body/art.jpg</code> 提供。没有立绘时显示「澜」字徽记与「立绘未加载 · 本地立绘不随仓库分发」，不拿鲸鱼或其他插画代替。</li>
           <li>数据只来自 <code>GET /api/xiaolan-state</code>；不调用 tick、写入或模型接口，不读写浏览器存储。</li>
         </ul>
       </section>
@@ -428,11 +412,27 @@ function renderCurrent() {
   else if (r.name === 'layer') view.innerHTML = renderLayer(r.id)
   else view.innerHTML = renderOverview()
   applyMotion()
+  syncPortrait()
+}
+
+// 立绘加载失败（本地没有 art.jpg、只读路由缺失或网络异常）→ 换成「澜」字徽记。
+// 不退回鲸鱼，也不显示破图；错误事件不冒泡，所以在 view 上按捕获阶段监听。
+function markPortraitFailed(img) {
+  const box = img.closest('.xlh-portrait')
+  if (box) box.classList.add('is-failed')
+}
+function syncPortrait() {
+  const img = view.querySelector('.xlh-portrait-img')
+  if (img && img.complete && img.naturalWidth === 0) markPortraitFailed(img)
 }
 
 // ---------------------------------------------------------------------------
 // 事件
 // ---------------------------------------------------------------------------
+view.addEventListener('error', (event) => {
+  const img = event.target
+  if (img && img.classList && img.classList.contains('xlh-portrait-img')) markPortraitFailed(img)
+}, true)
 view.addEventListener('click', (event) => {
   const goEl = event.target.closest('[data-go]')
   if (goEl) { go(goEl.getAttribute('data-go') || ''); return }

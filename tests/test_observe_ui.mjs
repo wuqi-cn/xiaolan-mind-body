@@ -248,7 +248,12 @@ test('静态：页面资源全部同源本地，没有外链图片/字体/脚本
   assert.ok(!/https?:\/\//i.test(APP), 'observe-app.js must not contain external URLs')
   assert.ok(!/https?:\/\//i.test(DATA), 'observe-data.js must not contain external URLs')
   assert.ok(!/<(?:img|video|audio|iframe|object|embed)\b/i.test(HTML), 'HTML must not embed external media')
-  assert.ok(!/<(?:img|video|audio|iframe|object|embed)\b/i.test(APP), 'app renders no media tags')
+  // 主视觉是本机同源的立绘 <img>（/xiaolan-body/art.jpg），除此之外不嵌入任何媒体。
+  assert.ok(APP.includes('<img class="xlh-portrait-img" src="/xiaolan-body/art.jpg"'), 'portrait img must use the same-origin local art route')
+  assert.ok(!/<(?:video|audio|iframe|object|embed)\b/i.test(APP), 'app renders no video/audio/iframe/object/embed tags')
+  for (const m of APP.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)) {
+    assert.equal(m[1], '/xiaolan-body/art.jpg', `unexpected img src: ${m[1]}`)
+  }
   // 页面的 <link>/<script> 只指向本插件的静态路由
   for (const m of HTML.matchAll(/(?:href|src)="([^"]+)"/g)) {
     assert.ok(m[1].startsWith('/xiaolan-observe'), `unexpected resource: ${m[1]}`)
@@ -292,7 +297,7 @@ test('静态：只读页面与源码里的出处、MIT 与许可声明可见', (
   assert.ok(APP.includes('THIRD_PARTY_NOTICES.md'))
   assert.ok(CSS.includes('Copyright (c) 2026 GC7'))
   assert.ok(CSS.includes('src/styles.css'))
-  assert.ok(CSS.includes('.xlh-whale'))
+  assert.ok(CSS.includes('.xlh-portrait'))
   assert.ok(existsSync(join(REPO, 'THIRD_PARTY_NOTICES.md')))
   const notices = read('THIRD_PARTY_NOTICES.md')
   for (const needle of [
@@ -303,6 +308,48 @@ test('静态：只读页面与源码里的出处、MIT 与许可声明可见', (
   // 不把第三方素材打进来（允许文字里提到“没有使用 dsh-pet”，但不能有素材文件名或 data: 媒体块）
   assert.ok(!/wechat-qr|wechatQr|pet-(?:idle|seek|wave|sleep|happy|eat|explore|uneasy)|room\.jpg/i.test(APP + HTML + CSS), 'third-party media must not be embedded')
   assert.ok(!/data:(?:image|video)\//i.test(APP + HTML + CSS), 'no embedded data: media blobs')
+})
+
+test('立绘：主视觉是小澜的同源立绘 + error 降级，不再有鲸鱼主视觉', () => {
+  // 主视觉 <img>：同源只读路由、带水印原图、933×1400 比例、有说明性 alt
+  assert.ok(APP.includes('src="/xiaolan-body/art.jpg"'))
+  assert.ok(APP.includes('width="933" height="1400"'))
+  const alt = (APP.match(/class="xlh-portrait-img"[^>]*\balt="([^"]+)"/) || [])[1] || ''
+  assert.ok(alt.includes('小澜') && alt.includes('立绘'), `portrait alt missing 小澜/立绘: ${alt}`)
+  assert.ok(alt.includes('豆包'), 'portrait alt should mention 豆包 AI generation')
+  assert.ok(APP.includes('class="xlh-portrait-fallback"'))
+  assert.ok(APP.includes('立绘未加载'))
+  assert.ok(APP.includes('本地立绘不随仓库分发'))
+  assert.ok(APP.includes("view.addEventListener('error'"))
+  assert.ok(APP.includes("classList.add('is-failed')"))
+  assert.ok(CSS.includes('.xlh-portrait.is-failed .xlh-portrait-img'))
+  assert.ok(CSS.includes('.xlh-portrait.is-failed .xlh-portrait-fallback'))
+  // 蓝鲸主视觉已移除；房间背景与 Fisharium 的环形/文字水印还在
+  assert.ok(!APP.includes('WHALE_SVG'))
+  assert.ok(!APP.includes('xlh-whale'))
+  assert.ok(!CSS.includes('.xlh-whale'))
+  assert.ok(!APP.includes('蓝鲸大肥鱼'))
+  assert.ok(APP.includes('const ROOM_SVG'))
+  assert.ok(APP.includes('const RING_SVG'))
+  assert.ok(APP.includes('XIAOLAN'))
+  // 页面文案：观察窗叫小澜，Fisharium 的项目名与署名照旧保留
+  assert.ok(APP.includes('<h1>小澜观察窗 <small>XIAOLAN</small></h1>'))
+  assert.ok(APP.includes('<div class="fh-capname"><b>小澜</b>'))
+  assert.ok(APP.includes('小澜的豆包 AI 生成全身立绘'))
+  assert.ok(APP.includes('不随仓库分发'))
+  assert.ok(APP.includes('大肥鱼状态面板'), 'Fisharium project attribution must stay')
+  assert.ok(APP.includes('Copyright (c) 2026 GC7'))
+})
+
+test('预览工具：--art 可选且只在本机预览时返回立绘；默认不碰私有目录、走 404 降级', () => {
+  const PREVIEW = read('tools/observe-preview.mjs')
+  assert.ok(PREVIEW.includes("arg('--art', '')"))
+  assert.ok(PREVIEW.includes("url.pathname === '/xiaolan-body/art.jpg'"))
+  assert.ok(PREVIEW.includes("'image/jpeg'"))
+  assert.ok(!/readFileSync\([^)]*(?:\.dsh-fish|homedir|os\.homedir)/i.test(PREVIEW), 'preview must not read ~/.dsh-fish by default')
+  assert.ok(!/\bhomedir\b/.test(PREVIEW), 'preview must not resolve the home directory')
+  assert.ok(PREVIEW.includes('if (!art) return send(404'), 'without --art the art route must 404')
+  assert.ok(PREVIEW.includes("if (artArg)"), 'only read the art file when --art is passed')
 })
 
 test('静态：client.js 注册第五个入口（order 43, ?embed=1），不改原有四个', () => {

@@ -15,13 +15,15 @@
 
 | 本仓库文件 | 来自 Fisharium | 使用方式 |
 |---|---|---|
-| `dsh-xiaolan-brain/observe.css` | `src/styles.css`（整份，约 56 KB） | 以整份样式作为基础（保留原有头部注释），在文件顶部加来源与许可说明，在文件末尾追加小澜自己的 `.xlh-*` 适配规则：房间 / 蓝鲸图层、来源 chip 的 live 颜色、sparkline、详情页来源列表、关于页与响应式。 |
+| `dsh-xiaolan-brain/observe.css` | `src/styles.css`（整份，约 56 KB） | 以整份样式作为基础（保留原有头部注释），在文件顶部加来源与许可说明，在文件末尾追加小澜自己的 `.xlh-*` 适配规则：房间背景 / 小澜立绘图层、来源 chip 的 live 颜色、sparkline、详情页来源列表、关于页与响应式。 |
 | `dsh-xiaolan-brain/observe-app.js` | `src/client-template.js` 中 550W 环形 HUD 的 SVG 几何（圆形 / 弧线 / 旋转组）与 `.fh-orb` 轨道符号的 SVG 形状 | 转写为本页的 `RING_SVG` / `ORB_SVG` 常量；水印文字由 `550W` 改成 `XIAOLAN`；没有复制它的 React 逻辑、状态机、适配器注册、设置或存储代码。 |
 | 布局与视觉语言 | `README.md`、`src/styles.css`、`src/client-template.js` | 观察室主舞台、六格首屏条、左右读数栏、底部层级 dock、详情页 / 指标卡 / 状态徽章的 class 与结构，从它的 15 器官 / 37 小系统页面改写为小澜的四层（brain / mind / neuro / body）。 |
 
-**本仓库自己的新增部分**：`observe-data.js`（四层映射、固定槽位、`?` 缺值语义、sparkline 几何）、`observe-app.js` 的渲染 / 路由 / 只读 fetch / 事件、`observe.html`、房间与蓝鲸大肥鱼的自绘 SVG、`observe-app.js` 中的鲸鱼图标，以及全部观察窗测试、文档与静态断言。没有复制 Fisharium 的 `src/validator.js`、器官注册表、dictionary 文案、`src/origin/*.css`、Fixtures 或“接入你的鱼”页面。
+**本仓库自己的新增部分**：`observe-data.js`（四层映射、固定槽位、`?` 缺值语义、sparkline 几何）、`observe-app.js` 的渲染 / 路由 / 只读 fetch / 事件、`observe.html`、房间背景的自绘 SVG、`observe.html` 顶栏的鲸鱼小图标、小澜立绘的同源加载与「澜」字徽记降级，以及全部观察窗测试、文档与静态断言。没有复制 Fisharium 的 `src/validator.js`、器官注册表、dictionary 文案、`src/origin/*.css`、Fixtures 或“接入你的鱼”页面。
 
-**没有搬任何第三方素材**：Fisharium 的 `assets/media/room.jpg`、`assets/media/pet-*.webm`（来自 dsh-pet，Copyright (c) 2026 PC2005-cloud）、`assets/media/wechat-qr.png`、Pexels 房间照片、字体以及任何图片 / 视频 / 二维码都没有进入本仓库。观察窗里的房间与蓝鲸是本页自绘 SVG；因此没有附带 dsh-pet 或 Pexels 的许可与 CREDITS。没有安装 Fisharium 插件，没有改 DSH profile。
+**没有搬任何第三方素材**：Fisharium 的 `assets/media/room.jpg`、`assets/media/pet-*.webm`（来自 dsh-pet，Copyright (c) 2026 PC2005-cloud）、`assets/media/wechat-qr.png`、Pexels 房间照片、字体以及任何图片 / 视频 / 二维码都没有进入本仓库。观察窗里的房间背景是本页自绘 SVG；因此没有附带 dsh-pet 或 Pexels 的许可与 CREDITS。没有安装 Fisharium 插件，没有改 DSH profile。
+
+**观察窗主视觉的小澜立绘**：`mind/body/art.jpg` 是小澜的本地私有立绘（豆包 AI 生成，933×1400，右下角带可见「豆包AI生成」水印），**不在本仓库、不随仓库分发**。仓库里的页面只通过同源只读路由 `/xiaolan-body/art.jpg` 引用它，原图不裁切、不重绘、不遮住水印；本地没有该图或预览未传 `--art` 时，页面降级为「澜」字徽记与「立绘未加载 · 本地立绘不随仓库分发」。仓库内截图均使用该降级版，不含立绘画面。
 
 > 参考方式说明：上游 GitHub 连接不稳定，参考文件是从 jsDelivr 的 Fisharium `@main` 文件镜像读取的（`package.json` 版本为 `0.12.1`；`src/styles.css`、`src/client-template.js`、`LICENSE` 等与主分支一致）。参考用源码目录不提交进本仓库；仅上表中列出的部分按 MIT 保留署名与许可后进入本仓库。
 

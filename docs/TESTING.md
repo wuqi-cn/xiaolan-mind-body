@@ -193,7 +193,7 @@ $env:XIAOLAN_NEURO_DIR = "$env:TEMP\xl-neuro"
 
 静态断言覆盖（`tests/test_observe_ui.mjs`）：
 - 页面只出现一处 `fetch(API_STATE)`，无 `method:` / `body:` / `POST`，不引用 `/api/xiaolan-body/data`、`/api/xiaolan-mind/data`、`/api/xiaolan-neuro/data`、`/api/xiaolan-brain/rebuild` 等写/网接口；无 `XMLHttpRequest` / `WebSocket` / `EventSource` / `sendBeacon`；无浏览器存储与 cookie。
-- HTML 的 `<link>/<script>` 全部指向 `/xiaolan-observe*`；无 `http(s)://` 资源、无 `url(http…)`、无 `@import`、无 `@font-face`、无 `<img>/<video>/<iframe>/<object>`；没有 `data:image/video` 内嵌块；没有 Fisharium 的 `room.jpg` / `pet-*.webm` / `wechat-qr` 文件名。
+- HTML 的 `<link>/<script>` 全部指向 `/xiaolan-observe*`；无 `http(s)://` 资源、无 `url(http…)`、无 `@import`、无 `@font-face`；唯一允许的媒体标签是 2026-12-24 加入的同源立绘 `<img src="/xiaolan-body/art.jpg">`，其余 `<video>/<iframe>/<object>` 仍禁止；没有 `data:image/video` 内嵌块；没有 Fisharium 的 `room.jpg` / `pet-*.webm` / `wechat-qr` 文件名。
 - 出处：页面 / 样式 / 关于页都含 Fisharium、MIT、`Copyright (c) 2026 GC7`、WLXB-GC7、`xiaolan.state.v1`；`THIRD_PARTY_NOTICES.md` 含 MIT 全文与逐文件对照。
 - `client.js` 有第五入口（`order: 43`、`?embed=1`），原四个 panel 常量仍在；`ObservePanel` 内没有 `fetch` / `POST` / `rebuild`。
 - `package.json` 的 `files` 含 `observe.html/css/data.js/app.js`。
@@ -202,4 +202,44 @@ $env:XIAOLAN_NEURO_DIR = "$env:TEMP\xl-neuro"
 - CUA 实测窗口只有 1282×821 与 1426×893 两种尺寸；仓库里的 1440 / 1920 截图来自本地 fixture 预览（干净版式），不是对 live 状态的截图。live 与 fixture 共用同一页面代码，差别只在 `/api/xiaolan-state` 的响应（live 已通过 CUA 看到四层 `live` 和真实数字）。
 - 没有逐个点击四个 layer 的 live 详情（只实测了总览 + 大脑详情；其余层用 fixture 的 body 详情与全锁 mind 详情核对）。
 - 没在真实移动端/小屏 <900px 实测；窄容器下走两行布局（`@container fhroot (max-width: 980px)`），未做像素级检查。
-- 页面的「动效」按钮在 CUA 会话里显示「动效 · 关」（系统 reduced-motion 偏好），鲸鱼/环形旋转动效未在开启状态下截图核对；CSS 动画只在 `.fh-motion-on` 且 `prefers-reduced-motion: no-preference` 下运行。
+- 页面的「动效」按钮在 CUA 会话里显示「动效 · 关」（系统 reduced-motion 偏好），环形旋转动效未在开启状态下截图核对；CSS 动画只在 `.fh-motion-on` 且 `prefers-reduced-motion: no-preference` 下运行（2026-12-24 起中间主视觉改为小澜立绘，见下一节）。
+
+## 七、2026-12-24 观察窗主视觉修正：小澜立绘（Verification）
+
+主人指出「UI 界面立绘用错了」：`/xiaolan-observe` 总览正中间原本是自绘蓝鲸 SVG（`WHALE_SVG`），不是小澜本人。现改为加载同源只读路由 `/xiaolan-body/art.jpg` 的小澜立绘（本地私有 `mind/body/art.jpg`，933×1400，豆包 AI 生成，右下角可见「豆包AI生成」水印），并删除 `WHALE_SVG` 与 `.xlh-whale`。
+
+| 命令 / 操作 | 结果 |
+|---|---|
+| 页面实现 | `renderOverview` 用 `<img class="xlh-portrait-img" src="/xiaolan-body/art.jpg" width="933" height="1400" alt="小澜 · 蓝发鲸耳女仆立绘（豆包 AI 生成）">`；`object-fit: contain` 按原比例完整显示（不裁切、不重绘、不遮住水印），顶部渐隐 + 圆角 + 外发光 + 7.5s 轻浮动；保留 `ROOM_SVG`、`RING_SVG`、`.fh-pethalo`、`.fh-scanline` 与 `XIAOLAN` 文字水印；窗口编号挪到左下角并折成两行，避免被立绘盖住 |
+| 降级 | 在 `view` 上按捕获阶段监听 `img` 的 `error`（并检查 `complete && naturalWidth === 0`），给 `.xlh-portrait` 加 `is-failed`：隐藏 `<img>`，显示「澜」字徽记 + 「立绘未加载 · 本地立绘不随仓库分发」；不退回鲸鱼 |
+| 文案 | 页头标题「小澜观察窗」、主 caption「小澜」、总览 aria-label 与关于页改为「房间背景自绘 SVG + 小澜的豆包 AI 生成全身立绘（本地私有、带可见水印、不随仓库分发）」；`observe.html` 的 title 原本就是「小澜 · 观察窗 · 四层只读状态」，无需改；Fisharium（大肥鱼状态面板）署名与 MIT 声明保留 |
+| `tools/observe-preview.mjs` | 新增可选 `--art <path>`：仅当传入时才读该文件，以 `image/jpeg` 在 `/xiaolan-body/art.jpg` 返回（GET/HEAD，200）；不传时 404，页面走降级；默认不读 `~/.dsh-fish`。头注释同步更新 |
+| `node tests/test_observe_ui.mjs` | **15/15 passed**（新增「立绘 + error 降级 + 不再有鲸鱼主视觉」与「预览工具 --art」两组；静态断言放开同源立绘 `<img>`，其余媒体标签仍禁止；`.xlh-whale` 断言改为 `.xlh-portrait`） |
+| `node --check`（`observe-app.js` / `observe-data.js` / `state.js` / `client.js` / 插件 `index.js` / `tools/observe-preview.mjs`） | 全部通过（exit 0） |
+| `python -m unittest discover -s tests -v` | **Ran 19 tests … OK**，退出码 0 |
+| Edge 无头 + 预览服务器（fixture，带 `--art` 指向本机私有 `mind/body/art.jpg`） | 1440×900、1280×820（`?embed=1`）、1920×1080 总览均亲眼核对：立绘清晰完整，脸、鲸耳、鲸尾与「豆包AI生成」水印可见，不压左右读数栏；带立绘截图只存本机 `~/.dsh-fish/private_room/verify_observe_*.png`，**不进仓库** |
+| Edge 无头 + 预览服务器（fixture，不带 `--art`） | 1440×900 降级版：中间显示「澜」字徽记与「立绘未加载 · 本地立绘不随仓库分发」，无蓝鲸；仓库 `docs/screenshots/observe-*.png` 8 张已全部用无 `--art` 的 fixture 预览重生成（降级版，不含私有立绘） |
+
+没验证 / 局限：
+- 本批没有在 DSH 桌面窗口里重新 CUA 点击，只做了无头本地预览；live 与预览共用同一份 `observe-app.js` / `observe.css`，`/xiaolan-body/art.jpg` 路由在 live `index.js` 已存在（同源、loopback）。
+- 截图使用 fixture 数据，不是 live 状态；带立绘的布局核对用的是本地私有图，截图不提交，仓库里只能看到降级版。
+- 更窄容器（`< 980px` 单列）与 1280×820 以下高度的立绘表现未逐一截图检查；立绘按高度自适应，由 flex 容器约束，不溢出中央区域。
+
+## 八、2026-12-24 记忆碎片层（Verification）
+
+灵感来自主人的一句话：人的记忆不是一条完整的链，而是分散在不同脑区、碎片化地存着。本批给 `brain/` 加了「记忆碎片」层——**只摘原文，不编新事实**；没有引入任何外部依赖或模型调用。
+
+| 命令 / 操作 | 结果 |
+|---|---|
+| `python brain/build_brain.py`（live，`~/.dsh-fish/memory/brain/`） | 生成通过：1005 条记忆、34 归拢、72 枢纽、3618 连线；**5006 片碎片，来自 991 / 1005 条记忆**；六区：人物 850 · 时间 552 · 场景 459 · 意象 2309 · 情绪 122 · 原话 714 |
+| 重新 `recall.py --top N --no-reinforce` 对照改前基线 | 7 个查询的结果集合不变、分数略变（共现边进入联想）；如「主人 信仰」第 2 名由 `master-0039` 换成共现过的 `key-0010`（分数 1.88→1.92）。`--no-reinforce` 用于不写状态 |
+| `python -m unittest tests.test_fragments -v` | **4 tests OK**：碎片逐字在原文、六区齐全；隔离 HOME 里 build→graph 带 `fragments` / `fragment_regions`；recall 输出「碎片线索」；`co_recall` 真的进入 `neighbors()` 边（count=10 → ≥0.28） |
+| `python -m unittest discover -s tests -v` | **Ran 19 tests … OK**（第一批 12 + 状态契约 2 + 观察窗 1 + 碎片 4），退出码 0 |
+| 星图 UI（Edge 无头 + CDP 选一条 `daily-0447`） | 面板列出 9 片碎片（人物/时间/意象/情绪/原话）；总览里选中星点周围按脑区浮出碎片圆点（缩小视图只画点，`view.k ≥ 1.15` 才写碎片名，免得在总览里挤成一团）；控制台无 JS 异常；截图 `~/.dsh-fish/private_room/verify_brain_*.png`（本机，不进仓库） |
+| live `recall.py --wake` / `--stats` | 正常；醒来简报多出「碎片 5006 片」，单条结果多出「碎片线索：…」一行 |
+
+实现要点与局限：
+- `brain/fragments.py`：六个区（who / time / scene / thing / feel / quote）。`thing` 来自已有主题词 + 《书名号》 + 英文/数字标识（如 `CCP331S5`）；`feel` 是小词表，只覆盖常见情绪词；`quote` 取引号里含中文的原话。每个碎片都带字符位置 `at`，并做过「`t in text`」不变量测试（评测 5006 片全部是原文原字）。
+- `build_brain.py`：把 `fragments` 写进每条 memory 节点、把 `fragment_regions` 与统计写进 `graph.json`、`BRAIN.md`；面板与选中星点的「碎片光环」（碎片是原文里的短线索，拼起来不等于全部——原文与 `source` 为准）。
+- `recall.py`：结果里多印「碎片线索」；`neighbors()` 现在真正读 `state.json` 的 `co_recall`（此前只写不读），共现权重 `min(0.50, 0.04 + 0.025 × min(count, 10))`；相似边/同团/主题边保持原样。
+- 局限：碎片是启发式摘录，不是语义理解——有 14 / 1005 条记忆没摘出碎片；`feel` 覆盖少；`thing` 的英文标识有时会收进 `praise`、`last_goodnight.txt` 这类脚本词（作为线索无害，但不够「意象」）。归拢覆盖率（127 / 1005）本批未改。
