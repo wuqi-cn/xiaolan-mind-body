@@ -653,17 +653,30 @@ function searchNode() {
     const idf = Math.log(1 + N / post.length);
     for (const i of post) score.set(i, (score.get(i) || 0) + idf);
   }
-  const terms = q.split(/\s+/).filter(Boolean);
+  const terms = Array.from(new Set(q.split(/\s+/).filter(Boolean)));
+  const termHit = new Map();
   MEM_NODES.forEach((n, i) => {
     const tx = (n.text || '').toLowerCase(), lb = (n.label || '').toLowerCase();
     if (tx.includes(q) || lb.includes(q)) score.set(i, (score.get(i) || 0) + 3.0 + (lb.includes(q) ? 1.5 : 0));
-    if (terms.length > 1) for (const term of terms) {
-      if (tx.includes(term)) score.set(i, (score.get(i) || 0) + 4.0);
-      if (lb.includes(term)) score.set(i, (score.get(i) || 0) + 1.5);
+    if (terms.length > 1) {
+      let th = 0;
+      for (const term of terms) {
+        const inT = tx.includes(term), inL = lb.includes(term);
+        if (inT || inL) th++;
+        if (inT) score.set(i, (score.get(i) || 0) + 4.0);
+        if (inL) score.set(i, (score.get(i) || 0) + 1.5);
+      }
+      if (th > 0) termHit.set(i, th);
     }
   });
+  let entries = Array.from(score.entries()).sort((a, b) => b[1] - a[1]);
+  if (terms.length > 1) {
+    // 多个关键字时，优先只显示“每个词都中了”的记忆；一个都没有才退回按命中数排。
+    const all = entries.filter(([i]) => (termHit.get(i) || 0) === terms.length);
+    if (all.length) entries = all;
+  }
   matches = new Set();
-  Array.from(score.entries()).sort((a, b) => b[1] - a[1]).forEach(([i]) => {
+  entries.forEach(([i]) => {
     const n = MEM_NODES[i]; if (n) { matches.add(n.id); matchOrder.push(n.id); }
   });
   matchOrder.forEach((mid, rank) => matchRank.set(mid, rank));
@@ -1055,7 +1068,7 @@ lines.append("## 怎么用")
 lines.append("- 看图：双击 `index.html`。默认是「星海」：每个大块再分成小星片（周/日，太大的再均分）；点星岛放大，点星点看全文与出处，双击空白回全景。右上角切到「星云」是原来的类别/主题枢纽、归拢概念与相似边视图。")
 lines.append("- 搜记忆：顶部搜索框与 `recall.py` 都先查关键字倒排索引（`keyword_index`），拿候选再打分；用相关度最高的几条原文代替读整份上下文。")
 lines.append("- 看碎片：点一条记忆，星点周围会按六个脑区（人物 / 时间 / 场景 / 意象 / 情绪 / 原话）浮出它的记忆碎片；面板里也列着。碎片全是原文里的字，不是概括；拼起来不像一整条，这是故意的——回原文和出处核对。")
-lines.append("- 想回忆：`python recall.py \"关键词\"` —— 返回最相关的记忆原文与出处。")
+lines.append("- 想回忆：`python recall.py \"关键词\"` 默认是「线索版」——只给命中的摘录、碎片线索与出处（省 token）；确定是哪条后加 `--full` 看完整原文。")
 lines.append("- 会联想：`recall.py` 会从直接命中出发沿相似边/同团关系/一起被想起过的共现边扩散；每次回忆会加强被想起的记忆，并记下这次一起想起的碎片线索。")
 lines.append("- 睡前自省：`python reflect.py` —— 生成 REFLECT.md（主题、概念簇、情绪刻痕、最亮/最淡、约定）。")
 lines.append("- 重建：`python build_brain.py` —— 每次写完记忆后重跑，星图会重新亮起来。")

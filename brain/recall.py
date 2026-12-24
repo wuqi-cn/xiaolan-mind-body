@@ -2,7 +2,8 @@
 """小澜（大肥鱼）的回忆：不是「拼关键词」，而是想起一件事，顺带牵出一串。
 
 用法：
-  python recall.py "深海信号 配乐"          # 搜一搜（会沿着相近/同团的记忆扩散）
+  python recall.py "深海信号 配乐"          # 线索版：只给命中摘录 + 碎片 + 出处（省 token；默认）
+  python recall.py "深海信号 配乐" --full   # 看完整原文（原来那份全文输出）
   python recall.py "主人 信仰" --top 5
   python recall.py --stats                   # 看看星图现在有多少星点
   python recall.py --terms                   # 看主题枢纽
@@ -145,6 +146,28 @@ def fragment_cues(nid, toks, limit=4):
             hits.append((sc, f))
     hits.sort(key=lambda x: -x[0])
     return [f for _, f in hits[:limit]]
+
+
+def hit_snippet(text, q, width=120):
+    """在这条原文里挑一段「命中的那半句」（逐字摘录，不改写、不编），给线索版用。"""
+    text = text or ""
+    low = text.lower()
+    ql = (q or "").strip().lower()
+    i = low.find(ql) if ql else -1
+    if i < 0:
+        for part in re.split(r"[\s,，。；;、/|]+", ql):
+            if not part:
+                continue
+            i = low.find(part)
+            if i >= 0:
+                break
+    if i < 0:
+        return ""
+    start = max(0, i - width // 3)
+    end = min(len(text), start + width)
+    start = max(0, end - width)
+    s = text[start:end].replace("\n", " ").strip()
+    return ("…" if start > 0 else "") + s + ("…" if end < len(text) else "")
 
 
 def search(q, top=8, track=None, reinforce=False):
@@ -307,6 +330,11 @@ def main(argv):
         track = args[i + 1]; del args[i:i + 2]
     if "--no-reinforce" in args:
         args.remove("--no-reinforce"); reinforce = False
+    full = False
+    if "--full" in args:
+        args.remove("--full"); full = True
+    if "--brief" in args:
+        args.remove("--brief"); full = False
     if not args:
         show_stats(); return
     if args[0] in ("--stats", "-s"):
@@ -318,26 +346,42 @@ def main(argv):
     q = " ".join(args)
     toks = query_tokens(q)
     res, _ = search(q, top=top, track=track, reinforce=reinforce)
-    print("想起「%s」——找到 %d 个相关的记忆：" % (q, len(res)))
-    print("=" * 60)
+    if full:
+        print("想起「%s」——找到 %d 个相关的记忆：" % (q, len(res)))
+        print("=" * 60)
+    else:
+        print("想起「%s」——%d 条（线索版 · 省 token；要完整原文加 --full）" % (q, len(res)))
     term_hits = {}
     for rank, r in enumerate(res, 1):
         n = r["node"]
         cat = CAT.get(n.get("track"), {}).get("label", n.get("track"))
         tag = "直中" if r["direct"] else "联想自「%s」" % (r["via"] or "?")
-        print("#%d  [%s] %s · %s · 相关度 %.2f（%s）" % (rank, cat, n.get("date") or "无日期", n.get("label", ""), r["score"], tag))
-        print(n.get("text", ""))
         cues = fragment_cues(n["id"], toks)
-        if cues:
-            print("  碎片线索：" + " · ".join("%s「%s」" % ((FRAG_REGIONS.get(f.get("r"), {}) or {}).get("label", f.get("r")), f.get("t")) for f in cues))
-        print("—— 出处：%s" % n.get("source", ""))
-        print("-" * 60)
+        if full:
+            print("#%d  [%s] %s · %s · 相关度 %.2f（%s）" % (rank, cat, n.get("date") or "无日期", n.get("label", ""), r["score"], tag))
+            print(n.get("text", ""))
+            if cues:
+                print("  碎片线索：" + " · ".join("%s「%s」" % ((FRAG_REGIONS.get(f.get("r"), {}) or {}).get("label", f.get("r")), f.get("t")) for f in cues))
+            print("—— 出处：%s" % n.get("source", ""))
+            print("-" * 60)
+        else:
+            lab = n.get("label") or ""
+            if len(lab) > 26:
+                lab = lab[:25] + "…"
+            print("%d) [%s] %s · %s · 相关 %.2f（%s）" % (rank, cat, n.get("date") or "无日期", lab, r["score"], tag))
+            ex = hit_snippet(n.get("text", ""), q, width=90)
+            print("   摘录：" + ex if ex else "   （联想来的，没有直接命中）")
+            if cues:
+                print("   碎片：" + " · ".join("%s「%s」" % ((FRAG_REGIONS.get(f.get("r"), {}) or {}).get("label", f.get("r")), f.get("t")) for f in cues))
+            print("   出处：%s" % n.get("source", ""))
         for t in n.get("terms", []):
             term_hits[t] = term_hits.get(t, 0) + 1
-    if term_hits:
+    if full and term_hits:
         print("牵出来的主题：" + "、".join("%s×%d" % (k, v) for k, v in sorted(term_hits.items(), key=lambda x: -x[1])[:12]))
     if reinforce and res:
         print("（被想起来的这几条会变亮一点点；下次更容易想起。）")
+    if not full and res:
+        print("（要看完整原文：`python recall.py \"%s\" --full`）" % q)
 
 
 if __name__ == "__main__":

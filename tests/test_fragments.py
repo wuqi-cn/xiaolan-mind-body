@@ -60,7 +60,9 @@ class FragmentBuildAndRecallTests(unittest.TestCase):
         (tmp / ".dsh/memories/daily/2026-12-24.md").write_text(
             "[10:00] [outing-pocket] 主人说今天小澜休息得很好，小澜很开心。\n"
             "§\n"
-            "[11:00] [outing-pocket] 小澜在抖音看到一个蓝鲸视频，觉得很温暖。\n",
+            "[11:00] [outing-pocket] 小澜在抖音看到一个蓝鲸视频，觉得很温暖。"
+            + "视频里蓝鲸在深海里慢慢游，配乐很轻，像海流一样，" * 6
+            + "舒服结尾。\n",
             encoding="utf-8")
         (tmp / ".dsh-fish/memory/self.md").write_text("- 我是小澜，只认主人。\n", encoding="utf-8")
         return tmp
@@ -101,7 +103,8 @@ class FragmentBuildAndRecallTests(unittest.TestCase):
                            errors="replace", timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + "\n" + r.stderr)
         self.assertIn("蓝鲸", r.stdout)
-        self.assertIn("碎片线索", r.stdout)
+        self.assertIn("摘录：", r.stdout)
+        self.assertIn("碎片：", r.stdout)
         self.assertIn("出处", r.stdout)
 
     def test_keyword_index_gives_same_hits_as_full_scan(self):
@@ -124,6 +127,25 @@ class FragmentBuildAndRecallTests(unittest.TestCase):
         d = json.loads(r.stdout.strip().splitlines()[-1])
         self.assertTrue(d["a"])
         self.assertEqual(d["a"], d["b"])
+
+    def test_recall_brief_is_default_and_full_has_whole_text(self):
+        tmp = self._make_home()
+        env = self._env(tmp)
+        subprocess.run([PY, str(tmp / "brain" / "build_brain.py")], cwd=str(tmp / "brain"), env=env,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=True)
+        brief = subprocess.run([PY, str(tmp / "brain" / "recall.py"), "抖音 蓝鲸", "--no-reinforce", "--top", "1"],
+                               cwd=str(tmp / "brain"), env=env, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=60)
+        self.assertEqual(brief.returncode, 0, brief.stdout + "\n" + brief.stderr)
+        self.assertIn("摘录：", brief.stdout)
+        self.assertIn("--full", brief.stdout)
+        self.assertNotIn("舒服结尾", brief.stdout, "线索版应只给命中附近的一小段，不给整篇原文")
+        full = subprocess.run([PY, str(tmp / "brain" / "recall.py"), "抖音 蓝鲸", "--no-reinforce", "--top", "1", "--full"],
+                              cwd=str(tmp / "brain"), env=env, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=60)
+        self.assertEqual(full.returncode, 0, full.stdout + "\n" + full.stderr)
+        self.assertIn("舒服结尾", full.stdout)
+        self.assertIn("出处", full.stdout)
 
     def test_co_recall_edges_enter_the_association_graph(self):
         tmp = self._make_home()
