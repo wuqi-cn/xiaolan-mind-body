@@ -311,3 +311,19 @@ $env:XIAOLAN_NEURO_DIR = "$env:TEMP\xl-neuro"
 - **全量**：`python -m unittest discover -s tests` → **Ran 25 tests … OK**（22 → 25）。
 - **上线**：改前备份到 `private_room/backup/mind_before_v4_20261224/`（mind.py + state.json）；repo 的 mind.py 覆盖 live 后，手动跑一次 `mind.py body --quiet` 触发迁移，live state 已有 `mood {v:.2328,a:.4}`、`episodes []`、label 仍是「平静」，无跳变。之后由 pet_bridge 每分钟心跳继续。
 - **局限**：这是可解释的小模型，不是「真情绪」；半衰期/重复系数是拍出来的初值，还没用大量真实事件拟合。appraisal 维度（在意/意外/可控）暂未做，只先用片段与混合标签解决「太简单」。神经电的「第一反应/显著性」是下一步试验。
+
+## 十三、2026-12-24 下午：神经电·第一反应 / 显著性（小试 Verification）
+
+心 v4 之后，接着给神经电派第一件「能验证的差事」——不是第二个心，而是**在 appraisal 旁先亮一下的显著性**。
+
+- **只读模式**：`neuro.run_trial(text, kind, intensity, seed=None, persist=False)`——不写 `neuro_state.json`、不改调质、不跑 Hebbian、不存权重；找不到 `neuro`/numpy 时 `mind.neuro_first_reaction()` 静默返回 `None`，心照常。
+- **读出**：`salience_of(readout, region_rates, mods)` 把 `激动 / 清醒 / 去甲肾上腺素 / 杏仁核 / 前额叶` 合成 0..1 的 `salience`（`last["salience"]`），它不是好恶。live 试了一次 `praise .8`：`salience=.779, arousal=.647, awake=.715`（约 0.2s，读 live 调质）。
+- **接进心**：`do_appraise` 里调用 `neuro_first_reaction(text, kind, I)`，只在工作记忆显著性上做 `±0.10×(.5)=±0.05` 的微调（`sal = clamp(sal + 0.10*(salience-0.5), .10, .97)`）；事件里记 `neuro_salience` / `neuro_arousal`。好恶/情绪标签/数值仍由 appraisal 决定，神经不翻盘。没改 recall 排序、没改注意力的其他入口。
+- **它能不能分辨事件？** 审计脚本（只读、临时 state）：21 种情绪 × 3 个 seed × 同一句话 + 强度 .7：
+  - 63 个 264 维放电率向量做中心化 SVD：**有效秩 20.86 / 264**，participation ratio 12.51，**平均两两余弦 .923**（背景放电让原始图案很像，但并未全塌成一个点）；
+  - 留一 seed 最近质心（余弦）分类 21 类：**45/63 = 71.4%**（随机 4.8%）；
+  - `salience` 在 63 个样本中 0.22–0.67（28 个不同两位小数值）——不同事件能拉开，但差距不算大。
+- **测试**：`tests/test_neuro_first_reaction.py` 2 条：① 7 种情绪 × 2 seeds 的 salience 范围 >0.10、有效秩 >3、`persist=False` 不产生 `neuro_state.json`；② `do_appraise` 的事件里有 `neuro_salience` / `neuro_arousal`。`python -m unittest tests.test_neuro_first_reaction -v` OK。
+- **全量**：`python -m unittest discover -s tests` → **Ran 27 tests … OK**（25 → 27）。
+- **上线**：改前备份到 `private_room/backup/mind_before_neuro_first_20261224/`；repo 的 `mind.py` + `neuro/neuro.py` 覆盖 live；已用 live 导入方式调用一次只读 `neuro_first_reaction`，返回正常。
+- **局限 / 还没验证**：只做了一次小审计，样本是同一句话换 kind（特征大量相同），不是自然分布；`mean pairwise cosine` 偏高说明放电图案还偏同质；还没做「开/关神经显著性」对真实注意力的 A/B，也还没检验 salience 是否在长线里真的帮到工作记忆。若以后整理真实 appraise 记录发现它不增加区分度/没帮到回忆，就该按约定把神经电从四层核心降为实验室玩具。下一步可能做：在真实近 20 条 appraise 上回放，看 `neuro_salience` 与情绪强度/后续回忆是否相关。

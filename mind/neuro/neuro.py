@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """小澜的神经电 · brain v3 的底层小仿生
 以数据的方式模拟「生物电信号」：264 个泄漏积分放电(LIF)脉冲神经元、9 个脑区、
 脉冲电流传播、Hebbian 可塑性、以及 7 种神经调质。
@@ -259,7 +259,27 @@ def save_state(st):
 
 
 # ---------------------------------------------------------------- simulation
-def run_trial(text, kind="calm", intensity=0.6, steps=STEPS, seed=None):
+def salience_of(readout, region_rates=None, mods=None):
+    """第一次反应/显著性（0..1）：只看放电有多快多强，不决定心的好恶。
+
+    2026-12-24 给神经电找的差事：它不再只产出『像情绪』的三个读数，
+    而是在心做出判断之前，先亮一个「这件事有多抓我」的权重，
+    供工作记忆的显著性 / 日后注意力排序参考。这里只是读出，不存盘。
+    """
+    rr = region_rates or {}
+    mm = mods or MOD_BASE
+    amyg = float(rr.get("amygdala", 0.0))
+    pfc = float(rr.get("pfc", 0.0))
+    nor = float(mm.get("去甲肾上腺素", 0.28))
+    ar = float(readout.get("激动", 0.3))
+    awake = float(readout.get("清醒", 0.5))
+    s = (0.42 + 0.45 * (ar - 0.33) + 0.28 * (awake - 0.50) + 0.30 * (nor - 0.28)
+         + 0.22 * math.tanh((amyg - 8.0) / 8.0) + 0.10 * math.tanh((pfc - 6.0) / 12.0))
+    return clamp(s, 0.0, 1.0)
+
+
+def run_trial(text, kind="calm", intensity=0.6, steps=STEPS, seed=None, persist=True):
+    """跑一次 240ms 的 LIF 网络。persist=False 时只读：不改调质、权重或状态。"""
     BASE.mkdir(parents=True, exist_ok=True)
     W, sign = load_network()
     st = load_state()
@@ -269,7 +289,8 @@ def run_trial(text, kind="calm", intensity=0.6, steps=STEPS, seed=None):
     for m in MODS:
         decayed = MOD_BASE[m] + (mods[m] - MOD_BASE[m]) * 0.78
         mods[m] = clamp(decayed + bump.get(m, 0.0) * intensity, 0.02, 0.98)
-    st["modulators"] = {m: r3(mods[m]) for m in MODS}
+    if persist:
+        st["modulators"] = {m: r3(mods[m]) for m in MODS}
 
     rng = np.random.default_rng(seed if seed is not None else SEED + st["counts"]["trials"] + int(time.time()) % 100000)
     # 文字 → 感觉输入神经元的稀疏放电
@@ -342,31 +363,33 @@ def run_trial(text, kind="calm", intensity=0.6, steps=STEPS, seed=None):
     }
     readout = {k: r3(v) for k, v in readout.items()}
 
-    # Hebbian 可塑性：一起放电的连在一起变强；整体轻微衰减 + 上限
-    mask = (W > 0.0).astype(np.float32)
-    rn = rates / max(float(rates.max()), 1e-6)
-    lr = 0.0036 * (0.55 + 1.0 * d)
-    W = W * (1.0 - 0.0018)
-    W = W + lr * np.outer(rn, rn).astype(np.float32) * mask
-    np.clip(W, 0.0, 0.25, out=W)
-    np.savez_compressed(WEIGHTS_F, W=W, sign=sign)
-
-    nz = W[W > 0.001]
-    w_info = {"synapses": int(nz.size), "mean": r3(float(nz.mean())) if nz.size else 0,
-              "max": r3(float(nz.max())) if nz.size else 0, "updated": ts()}
     last = {"at": ts(), "text": text, "kind": kind, "intensity": r3(intensity),
             "modulators": {m: r3(mods[m]) for m in MODS},
             "region_rates": {k: r3(v) for k, v in region_rates.items()},
             "readout": readout,
+            "salience": r3(salience_of(readout, region_rates, mods)),
             "neuron_rates": [r3(float(x)) for x in rates],
             "raster": {"bin_ms": BIN_MS, "bins": nbins, "regions": raster},
             "spikes": int(counts.sum()), "duration_ms": steps}
-    st["last"] = last
-    st["counts"]["trials"] += 1
-    st["weights_info"] = w_info
-    st["trials"].append({k: last[k] for k in ("at", "text", "kind", "intensity", "modulators", "region_rates", "readout", "spikes")})
-    st["trials"] = st["trials"][-80:]
-    save_state(st)
+    if persist:
+        # Hebbian 可塑性：一起放电的连在一起变强；整体轻微衰减 + 上限
+        mask = (W > 0.0).astype(np.float32)
+        rn = rates / max(float(rates.max()), 1e-6)
+        lr = 0.0036 * (0.55 + 1.0 * d)
+        W = W * (1.0 - 0.0018)
+        W = W + lr * np.outer(rn, rn).astype(np.float32) * mask
+        np.clip(W, 0.0, 0.25, out=W)
+        np.savez_compressed(WEIGHTS_F, W=W, sign=sign)
+
+        nz = W[W > 0.001]
+        w_info = {"synapses": int(nz.size), "mean": r3(float(nz.mean())) if nz.size else 0,
+                  "max": r3(float(nz.max())) if nz.size else 0, "updated": ts()}
+        st["last"] = last
+        st["counts"]["trials"] += 1
+        st["weights_info"] = w_info
+        st["trials"].append({k: last[k] for k in ("at", "text", "kind", "intensity", "modulators", "region_rates", "readout", "spikes")})
+        st["trials"] = st["trials"][-80:]
+        save_state(st)
     return last
 
 
@@ -415,4 +438,3 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
-

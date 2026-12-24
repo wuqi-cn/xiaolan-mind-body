@@ -490,6 +490,36 @@ def show_wm(st):
         print("  [%s %.2f] %s" % (w["kind"], w["salience"], w["text"]))
 
 
+# ---------------------------------------------------------------- 神经电·第一反应（v4 小试）
+_NEURO_RUNTIME = None
+
+
+def neuro_first_reaction(text, kind, intensity):
+    """让神经电在心的评估旁先亮一下：只读、不存盘、不改权重。
+
+    它不是第二个「心」：只给一个 0..1 的显著性（这件事有多抓我），
+    用来轻轻挪工作记忆的显著性；好恶仍由 appraisal 决定。
+    找不到 neuro 或 numpy 时静默返回 None，心照常工作。
+    """
+    global _NEURO_RUNTIME
+    try:
+        p = Path(__file__).resolve().parent / "neuro" / "neuro.py"
+        if not p.exists():
+            return None
+        if _NEURO_RUNTIME is None:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("xiaolan_neuro_runtime", str(p))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _NEURO_RUNTIME = mod
+        last = _NEURO_RUNTIME.run_trial(text, kind=kind, intensity=float(intensity), persist=False)
+        rd = last.get("readout") or {}
+        return {"salience": float(last.get("salience", 0.5)), "arousal": float(rd.get("激动", 0.3)),
+                "awake": float(rd.get("清醒", 0.5))}
+    except Exception:
+        return None
+
+
 # ---------------------------------------------------------------- appraisal
 def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True):
     """核心的情绪评估：改情绪/精力/驱力、结算预期、写事件。返回 rpe。"""
@@ -538,6 +568,10 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True)
         a = st["affect"]
     # 进入工作记忆的事：强情绪必进，带感情色彩
     sal = 0.45 + 0.35 * abs(spec["dv"]) * I + relevance_bonus(text)
+    nf = neuro_first_reaction(text, kind, I)
+    if nf is not None:
+        # 神经电只贡献 ±0.05 的显著性微调；它不决定好恶，也盖不过 appraisal
+        sal = clamp(sal + 0.10 * (float(nf.get("salience", 0.5)) - 0.5), 0.10, 0.97)
     if remember:
         add_wm(st, text, kind=("emotion" if source == "appraise" else "heard"), salience=min(0.97, sal), source=source + ":" + kind)
     st["counters"]["appraisals"] += 1
@@ -545,7 +579,9 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True)
     st.setdefault("body", {}).setdefault("last_sleep", st.get("created_at") or ts())
     ev = {"at": ts(), "text": text, "kind": kind, "intensity": r3(I),
           "v_before": r3(v0), "v_after": r3(a["v"]), "a_after": r3(a["a"]),
-          "label": a["label"], "rpe": None if rpe is None else r3(rpe)}
+          "label": a["label"], "rpe": None if rpe is None else r3(rpe),
+          "neuro_salience": None if nf is None else r3(nf.get("salience", 0.5)),
+          "neuro_arousal": None if nf is None else r3(nf.get("arousal", 0.3))}
     append_line(EVENTS_F, ev)
     return rpe
 
