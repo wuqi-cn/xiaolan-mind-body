@@ -314,7 +314,7 @@ def maybe_generate(now_dt=None, force=False, source="heartbeat", text_fn=None):
     tails = [r.get("text", "") for r in recent[-1:]] + [text]
     try:
         LOCAL_BRIEF.write_text(
-            "【值班小澜·本地小模型补记（非真实经历，可以当作她刚才的小事提起）】%s" % "；".join(tails),
+            "【值班小澜·本地小模型补记（非真实经历，可以当作她刚才的小事提起；完整记录：understudy_life.jsonl）】%s" % "；".join(tails),
             encoding="utf-8")
     except Exception:
         pass
@@ -328,7 +328,13 @@ def main(argv=None):
     p.add_argument("--force", action="store_true", help="忽略时间门槛（测试/演示）")
     p.add_argument("--source", default="heartbeat")
     p.add_argument("--model", default="", help="覆盖模型名（默认 env 或 qwen3:0.6b）")
+    p.add_argument("--digest", action="store_true", help="看最近几段值班生活（不打模型）")
     args = p.parse_args(argv)
+    if args.digest:
+        rows = _recent_lives(8)
+        for r in rows:
+            print("%s [%s] %s" % (r.get("at", "?"), "值班·模拟" if r.get("simulated") else "?", r.get("text", "")))
+        return 0
     if args.model:
         global MODEL
         MODEL = args.model

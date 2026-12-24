@@ -14,7 +14,7 @@
   2. 被想起来的记忆会加强（写进 state.json：次数、时间）；下次星图里它会更亮
   3. 一起被想起的记忆会记成共现（下一次更容易一起出现）——这是「用进废退」
 """
-import sys, json, re, math, datetime
+import sys, json, re, math, datetime, os
 from pathlib import Path
 
 try:
@@ -25,6 +25,7 @@ except Exception:
 HERE = Path(__file__).resolve().parent
 G = json.loads((HERE / "graph.json").read_text(encoding="utf-8"))
 STATE_PATH = HERE / "state.json"
+FEEDBACK_F = Path(os.environ.get("XIAOLAN_RECALL_FEEDBACK") or (HERE / "feedback.jsonl"))
 NODES = G["nodes"]
 MEM = [n for n in NODES if n.get("kind") == "memory"]
 SCHEMAS = [n for n in NODES if n.get("kind") == "schema"]
@@ -92,6 +93,26 @@ def _load_aliases():
 
 
 ALIAS = _load_aliases()
+
+
+def _load_feedback():
+    """主人随手给的「这条有用 / 这条不对」：一个 id 的净分，落到下一次回忆排序上。"""
+    fb = {}
+    try:
+        if FEEDBACK_F.exists():
+            for line in FEEDBACK_F.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    r = json.loads(line)
+                    nid = str(r.get("id", ""))
+                    v = int(r.get("verdict", 1))
+                    fb[nid] = fb.get(nid, 0) + v
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    return fb
 
 
 def _edit1(a, b):
@@ -334,6 +355,7 @@ def search(q, top=8, track=None, reinforce=False, expand=True):
             act[v] = act.get(v, 0.0) + inc
             frontier[v] = inc
     scored = []
+    fb = _load_feedback()
     for nid, a in act.items():
         n = BYID.get(nid)
         if not n:
@@ -341,6 +363,10 @@ def search(q, top=8, track=None, reinforce=False, expand=True):
         dnorm = seeds.get(nid, 0.0)
         assoc = max(0.0, a - dnorm)
         total = dnorm * 1.0 + assoc * 0.55
+        if fb:
+            fd = fb.get(nid, 0)
+            if fd:
+                total *= max(0.3, 1.0 + 0.12 * max(-2, min(2, fd)))
         if total <= 0.02:
             continue
         # 联想来源：谁把这件事牵出来的
@@ -441,6 +467,35 @@ def main(argv):
     expand = True
     if "--no-expand" in args:
         args.remove("--no-expand"); expand = False
+    fb_flag = "--fb" if "--fb" in args else ("--feedback" if "--feedback" in args else None)
+    if fb_flag:
+        i = args.index(fb_flag)
+        if len(args) < i + 3:
+            print("用法：recall.py --feedback <记忆id> good|bad [query]")
+            return
+        nid = args[i + 1].strip()
+        verdict = args[i + 2].strip().lower()
+        del args[i:i + 3]
+        if nid not in BYID:
+            print("没有这条记忆：%s" % nid)
+            return
+        good = verdict in ("good", "有用", "对", "好", "+", "1", "right")
+        bad = verdict in ("bad", "没用", "不对", "错", "-", "0", "wrong")
+        if not (good or bad):
+            print("反馈只能是 good/有用/对 或 bad/没用/不对")
+            return
+        rec = {"at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "id": nid,
+               "verdict": 1 if good else -1, "query": " ".join(args)}
+        try:
+            FEEDBACK_F.parent.mkdir(parents=True, exist_ok=True)
+            with open(FEEDBACK_F, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        except Exception as e:
+            print("没记下：%s" % e)
+            return
+        print("记下了：%s %s（下次回忆会%s一点）" % (nid, "有用" if good else "不对",
+                                             "更靠前" if good else "靠后"))
+        return
     if not args:
         show_stats(); return
     if args[0] in ("--stats", "-s"):

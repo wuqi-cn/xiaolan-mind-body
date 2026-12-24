@@ -278,13 +278,30 @@ def salience_of(readout, region_rates=None, mods=None):
     return clamp(s, 0.0, 1.0)
 
 
-def run_trial(text, kind="calm", intensity=0.6, steps=STEPS, seed=None, persist=True):
+def modulators_from_body(body):
+    """桥的那一头：把身体此刻的 7 种激素，翻译成神经调的调质水平（0..1）。"""
+    hh = (body or {}).get("hormones") or {}
+    out = {}
+    for m in MODS:
+        try:
+            out[m] = clamp(float(hh.get(m, MOD_BASE[m])), 0.02, 0.98)
+        except Exception:
+            out[m] = MOD_BASE[m]
+    return out
+
+
+def run_trial(text, kind="calm", intensity=0.6, steps=STEPS, seed=None, persist=True, mod_override=None):
     """跑一次 240ms 的 LIF 网络。persist=False 时只读：不改调质、权重或状态。"""
     BASE.mkdir(parents=True, exist_ok=True)
     W, sign = load_network()
     st = load_state()
     st["layout"] = st.get("layout") or layout_neurons()
     mods = dict(st["modulators"])
+    if mod_override:
+        # 桥：按身体此刻的激素来（而不是上一次试验剩下的旧调质）
+        for _m in MODS:
+            if _m in mod_override:
+                mods[_m] = clamp(float(mod_override[_m]), 0.02, 0.98)
     bump = MOD_BUMPS.get(kind, {})
     for m in MODS:
         decayed = MOD_BASE[m] + (mods[m] - MOD_BASE[m]) * 0.78

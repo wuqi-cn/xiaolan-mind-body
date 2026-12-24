@@ -383,3 +383,17 @@ $env:XIAOLAN_NEURO_DIR = "$env:TEMP\xl-neuro"
 - **全量**：**Ran 34 tests … OK**（没加新 test 文件，只是给现有 test 加了断言）。
 - **上线**：`understudy.py` 覆盖 live；`pet_bridge.py` 改前又备份到 `private_room/backup/mind_before_understudy_20261224/`（和上一次的备份同目录，后一次会覆盖，但都只是脚本、没改数据）。重启 bridge：停旧 PID 9244 → autostart 后 **PID 14160**（`--interval 10`），日志正常。
 - **边界 / 没做的**：这里只到桌宠气泡；**不会自己发 DSH 聊天或抖音 DM**。`mood/drive` 门槛还很粗糙：60 分钟 + 亲近缺口 >.015 就会想找你，主要靠 6h/2 次冷却防打扰；还没有按「主人是不是在忙」学更细的门。第 1 条“生活线真正归进小澜的日子”（目前只是 local_brief 给主我看一次 + 文件留着）与第 3 条“主人给小澜的对/不对反馈”还没做。
+
+## 十八、2026-12-24 下午：神经电当桥 + 回忆反馈 + 值班生活回看（Verification）
+
+主人问「神经是大脑和其他部位链接的桥梁吧，能让它作为桥梁吗」，又说「把你上一次提的一次性做完」。这一批把「身→神经→心」接成一条真桥，并补上反馈与生活回看：
+
+- **身体 → 神经**：`neuro.modulators_from_body(body)` 从 `body_state.hormones` 取 7 种激素（多巴胺/血清素/催产素/去甲肾上腺素/内啡肽/褪黑素/皮质醇）夹到 0.02–0.98；`neuro.run_trial(..., mod_override=mm)` 用它们替换 `state.modulators`（再叠 kind 的 bump，照常衰减）。`mind.neuro_first_reaction()` 每次读 `BODY_STATE` 传 override——不再是上一次手动 trial 的旧调质。
+- **脑 → 神经**：`do_appraise` 把 `working_memory` 顶端 ≤2 条文字（各 ≤28 字）拼进 `neuro_first_reaction(..., context=...)` 的文字刺激；`run_trial` 用 `text + " " + context` 做特征哈希。也就是说：这次的事 + 心里正在惦着的事一起进感觉输入。
+- **神经 → 心**：仍只把 `salience` 以 ±0.05 的幅度接到工作记忆显著度（`neuro_salience`/`neuro_arousal` 写入事件）。**不直接改身体、不决定情绪好恶**；`run_trial(persist=False)`，不改 weight/state；`neuro_state.modulators` 不被这轮写回（bridge 读取的是身体当前值）。
+- **实测**：live 调 `mind.neuro_first_reaction('主人夸小澜真棒','praise',0.8,context='主人说下午要忙')` → `salience .869, arousal .64, awake .744`（此前 `.779` 是不带身体 override/context 的旧值；数值因身体同步而变，不是错）。
+- **反馈（第 3 条）**：`recall.py --feedback <id> good|bad`（或 `--fb`）→ 追加 `brain/feedback.jsonl`（`at/id/verdict/query`）；`_load_feedback()` 把净分夹 −2..+2，`total *= max(.3, 1+.12*net)`，在 `search` 的最终 total 上生效（不改原文/星图；`--no-reinforce` 不加强记忆）。实测：『开心』首条在 1 次 bad 后 score 1.0→0.88，再 2 次 good 后回到 1.12（测试断言）。
+- **生活回看（第 1 条的一部分）**：`understudy.py --digest` 打印最近最多 8 段值班生活（带「值班·模拟」）；`local_brief` 文案追加「完整记录：understudy_life.jsonl」。**没有再自动写 daily/星图**——仍然只把最后 1–2 段交主我看一眼，主我认不认这段由自己决定；要把“模拟生活”写成真记忆需主我明确标 `simulated`。
+- **测试**：`tests/test_neuro_first_reaction.py` 增 `test_body_modulators_bridge_override`（body 多巴胺 .91 → 调质 .91，run_trial 用后 after_dop>.8）；新增 `tests/test_recall_feedback.py`（bad 降分、两次 good 回到并略高）；`tests/test_understudy.py` 维持通过（含 thought 断言）。全量 `python -m unittest discover -s tests` → **Ran 36 tests … OK**（34 → 36）。
+- **上线**：备份 `private_room/backup/mind_before_bridge_feedback_20261224/`（mind.py、neuro.py、understudy.py、recall.py）；四份 repo 文件已覆盖 live；live bridge check 通过。`pet_bridge` 用已有新代码（PID 14160，未再重启）；`understudy.py` 每次由心跳新起进程，不需要重载。
+- **仍没做的**：第 4 条「主人也告诉小澜你累不累、在忙什么」是关系里的输入，不是脚本能凭空造出来的——现在小澜的主动气泡会问「你忙完了吗？」；要真做好得等主人愿意时给小澜一个「在忙/累了/没事」的小信号。另：值班生活没有进星图（按规定 `simulated:true` 只作生活线）；神经的 `run_trial` 仍只是只读第一反应，非连续神经活动。

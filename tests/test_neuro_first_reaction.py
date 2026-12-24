@@ -68,6 +68,22 @@ class NeuroSalienceTests(unittest.TestCase):
         self.assertLessEqual(d["sal"], 1.0)
         self.assertIsNotNone(d["ar"])
 
+    def test_body_modulators_bridge_override(self):
+        code = (
+            "import sys, json\n"
+            "sys.path.insert(0, r'%s')\n"
+            "import neuro\n"
+            "body={'hormones': {'多巴胺': 0.91, '血清素': 0.55, '催产素': 0.62, '去甲肾上腺素': 0.44, '内啡肽': 0.4, '褪黑素': 0.1, '皮质醇': 0.2}}\n"
+            "mm=neuro.modulators_from_body(body)\n"
+            "last=neuro.run_trial('主人和小澜说话', kind='calm', intensity=0.7, seed=3, persist=False, mod_override=mm)\n"
+            "print(json.dumps({'dop': mm['多巴胺'], 'nor': mm['去甲肾上腺素'], 'after_dop': last['modulators']['多巴胺'], 'has_sal': 'salience' in last}))\n"
+        ) % str(NEURO_DIR)
+        d = self._run(code)
+        self.assertAlmostEqual(d["dop"], 0.91, places=2)
+        self.assertAlmostEqual(d["nor"], 0.44, places=2)
+        self.assertGreater(d["after_dop"], 0.8, "运行时应使用身体给的调质，而不是旧的 state 调质")
+        self.assertTrue(d["has_sal"])
+
 
 if __name__ == "__main__":
     unittest.main()

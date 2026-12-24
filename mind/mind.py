@@ -520,7 +520,7 @@ def show_wm(st):
 _NEURO_RUNTIME = None
 
 
-def neuro_first_reaction(text, kind, intensity):
+def neuro_first_reaction(text, kind, intensity, context=""):
     """让神经电在心的评估旁先亮一下：只读、不存盘、不改权重。
 
     它不是第二个「心」：只给一个 0..1 的显著性（这件事有多抓我），
@@ -538,7 +538,12 @@ def neuro_first_reaction(text, kind, intensity):
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             _NEURO_RUNTIME = mod
-        last = _NEURO_RUNTIME.run_trial(text, kind=kind, intensity=float(intensity), persist=False)
+        # 桥的两头：文字/念头从「脑」这一边进来；身体此刻的激素从「身」这一边进来。
+        body = load_json(BODY_STATE, None)
+        mod_override = _NEURO_RUNTIME.modulators_from_body(body) if body else None
+        _text = str(text or "") + ((" " + str(context or "")) if context else "")
+        last = _NEURO_RUNTIME.run_trial(_text, kind=kind, intensity=float(intensity), persist=False,
+                                        mod_override=mod_override)
         rd = last.get("readout") or {}
         return {"salience": float(last.get("salience", 0.5)), "arousal": float(rd.get("激动", 0.3)),
                 "awake": float(rd.get("清醒", 0.5))}
@@ -620,7 +625,9 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True)
                   "err_v": r3(_err_v), "err_a": r3(_err_a)}
     # 进入工作记忆的事：强情绪必进，带感情色彩
     sal = 0.45 + 0.35 * abs(spec["dv"]) * I + relevance_bonus(text)
-    nf = neuro_first_reaction(text, kind, I)
+    # 让「脑」这一边正在惦着的事也进入感觉输入（工作记忆顶端一两条）
+    _ctx = "；".join(str(w.get("text", ""))[:28] for w in st.get("working_memory", [])[:2] if w.get("text"))
+    nf = neuro_first_reaction(text, kind, I, context=_ctx)
     if nf is not None:
         # 神经电只贡献 ±0.05 的显著性微调；它不决定好恶，也盖不过 appraisal
         sal = clamp(sal + 0.10 * (float(nf.get("salience", 0.5)) - 0.5), 0.10, 0.97)
