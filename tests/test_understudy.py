@@ -48,9 +48,10 @@ class UnderstudyTests(unittest.TestCase):
             "c = u.maybe_generate(u.parse_ts('2026-12-24 15:10:00'), text_fn=lambda p: '我正在整理旧物。')\n"
             "d = u.maybe_generate(u.parse_ts('2026-12-24 15:40:00'), text_fn=lambda p: '我翻到一段旧话。')\n"
             "life = [json.loads(x) for x in u.LIFE_F.read_text(encoding='utf-8').splitlines() if x.strip()]\n"
+            "thought = u.read_json(u.PROACTIVE_THOUGHT, {}) or {}\n"
             "print(json.dumps({'a': a is not None, 'b': b is not None, 'c': c is not None, 'd': d is not None, "
             "'n': len(life), 'all_sim': all(x.get('simulated') for x in life), "
-            "'brief': u.LOCAL_BRIEF.read_text(encoding='utf-8')}, ensure_ascii=False))\n"
+            "'brief': u.LOCAL_BRIEF.read_text(encoding='utf-8'), 'thought': thought.get('text', '')}, ensure_ascii=False))\n"
         ) % str(MIND_DIR)
         d = self._run(code)
         self.assertFalse(d["a"])
@@ -60,6 +61,9 @@ class UnderstudyTests(unittest.TestCase):
         self.assertEqual(d["n"], 2)
         self.assertTrue(d["all_sim"])
         self.assertIn("非真实经历", d["brief"])
+        self.assertTrue(d["thought"].startswith("主人，小澜刚才"))
+        self.assertIn("你忙完了吗", d["thought"])
+        self.assertIn("翻到一段旧话", d["thought"])
         # 不该改真实的 state / 记忆
         self.assertFalse((self.tmp / "mind" / "state.json").read_text(encoding="utf-8").find("life-") >= 0)
 

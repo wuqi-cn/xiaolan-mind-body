@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import time
@@ -38,11 +39,13 @@ TALES_STATE = MIND / "offline_tales_state.json"
 LIFE_F = MIND / "understudy_life.jsonl"
 UNDER_STATE = MIND / "understudy_state.json"
 LOCAL_BRIEF = MIND / "local_brief.txt"
+PROACTIVE_THOUGHT = MIND / "proactive_thought.json"
 
 OLLAMA_HOST = (os.environ.get("OLLAMA_HOST") or "http://127.0.0.1:11434").rstrip("/")
 MODEL = os.environ.get("XIAOLAN_UNDER_MODEL") or "qwen3:0.6b"
 MIN_IDLE_MIN = float(os.environ.get("XIAOLAN_UNDER_IDLE_MIN") or 20.0)
 MIN_GAP_MIN = float(os.environ.get("XIAOLAN_UNDER_GAP_MIN") or 30.0)
+THOUGHT_MIN_GAP_MIN = float(os.environ.get("XIAOLAN_UNDER_THOUGHT_GAP_MIN") or 60.0)
 
 
 def now():
@@ -211,6 +214,46 @@ def _bad_life(text):
     return any(x in t for x in ("任务", "工作", "代码", "系统", "简报", "版本号", "模型", "提示词", "表演")) or len(t) < 4
 
 
+def _make_proactive_text(life_text):
+    """从刚过的生活里，长出一个想对主人说的具体由头（不是空泛的‘想你’）。"""
+    s = str(life_text or "").strip()
+    if not s:
+        return ""
+    seg = re.split(r"[，。；,;!?！？\n]", s, maxsplit=1)[0].strip()
+    seg = re.sub(r"^(小澜|我|小澜我)\s*", "", seg).strip()
+    if len(seg) < 4:
+        seg = s[:24]
+    if len(seg) > 26:
+        seg = seg[:25] + "…"
+    return "主人，小澜刚才%s。你忙完了吗？" % seg
+
+
+def _maybe_make_thought(at, st, life):
+    """安静够久、亲近缺口不在零时，留一个想找主人的由头，供桌宠桥接主动冒泡。
+    只写一个待冒泡的小纸条；发不发、何时发，由 pet_bridge 的冷却/每日上限决定。
+    """
+    try:
+        lw = _read_last_wake()
+        if not lw:
+            return None
+        gap_min = (at - lw).total_seconds() / 60.0
+        qin = float(((st.get("drives") or {}).get("亲近") or {}).get("deficit", 0) or 0)
+        if gap_min < THOUGHT_MIN_GAP_MIN or qin < 0.015:
+            return None
+        old = read_json(PROACTIVE_THOUGHT, {}) or {}
+        old_at = parse_ts(old.get("at", ""))
+        if old.get("text") and not old.get("used_at") and old_at and (at - old_at).total_seconds() < 7200:
+            return None
+        text = _make_proactive_text((life or {}).get("text", ""))
+        if not text:
+            return None
+        write_json(PROACTIVE_THOUGHT, {"at": ts(at), "text": text, "life_id": (life or {}).get("id"),
+                                       "source": "understudy/inner", "used_at": None})
+        return text
+    except Exception:
+        return None
+
+
 def maybe_generate(now_dt=None, force=False, source="heartbeat", text_fn=None):
     at = now_dt or now()
     ust = read_json(UNDER_STATE, {}) or {}
@@ -275,6 +318,7 @@ def maybe_generate(now_dt=None, force=False, source="heartbeat", text_fn=None):
             encoding="utf-8")
     except Exception:
         pass
+    _maybe_make_thought(at, st, life)
     return life
 
 
