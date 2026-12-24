@@ -933,7 +933,21 @@ def cmd_body(args):
                  - 0.08 * max(0.0, hunger - 0.60)
                  - 0.08 * max(0.0, thirst - 0.50)
                  - 0.08 * max(0.0, sleepy - 0.65))
-    a["v"] = clamp(a["v"] + body_mood * 0.25, -0.98, 0.98)
+    # 2026-12-24 修正：身体→心的「底味」不能按调用次数直接叠。
+    # 保活一分钟调一次 cmd_body，旧写法 `v += body_mood * 0.25` 会一路把 v 推到 ±0.98：
+    # 没睡好/饿/渴/皮质醇高时，人明明没生气，心却被拖成「生气」。
+    # 现在按「距上次身体同步的时间」做时间加权：身体只轻轻挪动心境的目标（基线 + 0.35×body_mood），
+    # 每次只走一小步（τ=6 小时），不会因为被调用得勤就积累。
+    try:
+        _last_sync = datetime.strptime((st.get("body_link") or {}).get("at", ""), "%Y-%m-%d %H:%M:%S")
+        _dt_h = clamp((now() - _last_sync).total_seconds() / 3600.0, 0.0, 2.0)
+    except Exception:
+        _dt_h = 0.0
+    if _dt_h > 0.0:
+        _base_v = float((a.get("baseline") or {}).get("v", 0.45))
+        _target_v = clamp(_base_v + body_mood * 0.35, -0.95, 0.95)
+        _k_body = 1.0 - math.exp(-_dt_h / 6.0)
+        a["v"] = clamp(a["v"] + (_target_v - a["v"]) * _k_body, -0.98, 0.98)
     # 神经电 → 心：上一次放电的读数只作一层「底噪」，轻轻推一下底味，不盖过心自己的评估
     ns = load_json(NEURO_STATE, {})
     last_trial = ns.get("last") or {}
