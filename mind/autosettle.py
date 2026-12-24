@@ -469,10 +469,14 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="autosettle.py")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--run-auto-sleep", action="store_true", help="内部用：静默跑一次 mind.py sleep --quiet 并释放锁")
+    p.add_argument("--auto-sleep-only", action="store_true", help="定时作息用：只触发一次夜间巩固（>=8h 门控 + 互斥锁），然后退出")
     p.add_argument("--lock", default="", help="内部用：自动巩固锁文件路径")
     args = p.parse_args(argv)
     if args.run_auto_sleep:
         return run_auto_sleep_worker(args.lock or str(AUTO_SLEEP_LOCK_F))
+    if args.auto_sleep_only:
+        print(json.dumps(maybe_auto_mind_sleep(), ensure_ascii=False))
+        return 0
     raw = sys.stdin.read()
     try:
         payload = json.loads(raw) if raw.strip() else {}
