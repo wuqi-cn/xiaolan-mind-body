@@ -202,6 +202,25 @@ def analyze(text):
         add("appraise", 0.55, "goodnight", kind="rest")
         add("goodnight", 0.7, "goodnight")
 
+    # ---------- 心 v5：更细的情绪（只在明显是在说小澜/指向小澜时触发） ----------
+    if not goodnight_hit:
+        if re.search(r"(你让我失望|对我失望|对你太失望|你真让我失望)", t) and not re.search(r"(不失望|没失望)", t):
+            add("appraise", 0.70, "disappointed", kind="disappointed")
+        if re.search(r"(心疼你|舍不得你|好舍不得|真舍不得)", t):
+            add("appraise", 0.65, "heartache", kind="heartache")
+        if re.search(r"(你没事就好|还好你没事|幸好你没事|总算放心|终于放心|松了一口气)", t):
+            add("appraise", 0.60, "relief", kind="relief")
+        if re.search(r"(被你感动|你让我感动|好感动|太感动了)", t):
+            add("appraise", 0.70, "moved", kind="moved")
+        if re.search(r"(有你真好|有你在就好|有你陪着|安心了|我放心了)", t):
+            add("appraise", 0.65, "reassured", kind="reassured")
+        if re.search(r"(你(真|好|太)?(笨|蠢|没用|烦|讨厌)|笨死了|滚开|闭嘴|烦死了|讨厌你)", t) and not re.search(r"(不笨|不蠢|不烦|不讨厌|开玩笑|逗你)", t):
+            add("appraise", 0.65, "scold", kind="scold")
+        if re.search(r"(不想理你|不理你了|别烦我|走开|不想听你)", t) and not re.search(r"(不是|开玩笑|逗你)", t):
+            add("appraise", 0.65, "reject", kind="reject")
+        if re.search(r"(不要你了|离开你|丢下你|再也不来|别来找我)", t) and not re.search(r"(不会|不是|不离开|不丢下|开玩笑|逗你)", t):
+            add("appraise", 0.70, "threat", kind="threat")
+
     # ---------- 约定词（只为自动记原文） ----------
     pm = PROMISE_RE.search(t)
     if pm:

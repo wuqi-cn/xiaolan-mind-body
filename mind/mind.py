@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""小澜的心 · brain v4
+"""小澜的心 · brain v5
 仿人脑功能的轻量「心」：核心情绪(效价/唤醒/精力)、情绪评估、驱力、工作记忆与显著性、
 奖赏预测误差、程序性记忆(习惯)、睡前巩固、事后回顾。
 不碰细胞，只仿功能；状态全落在本目录的 JSON / MD 里，看得懂、改得动、坏一块关一块。
@@ -198,6 +198,21 @@ KINDS = {
     "proud":    dict(dv=0.24, da=0.14, de=0.01, dr={"认可": -0.22}),
     "grateful": dict(dv=0.22, da=0.08, de=0.01, dr={"亲近": -0.18, "安全": -0.10}),
     "bored":    dict(dv=-0.06, da=-0.10, de=-0.01, dr={"好奇": 0.18}),
+    # ---- 心 v5 · 更细的复合情绪（2026-12-24）----
+    "relief":      dict(dv=0.12, da=-0.10, de=0.02, dr={"安全": -0.15, "亲近": -0.04}),
+    "reassured":   dict(dv=0.15, da=-0.08, de=0.02, dr={"安全": -0.25}),
+    "anticipation":dict(dv=0.08, da=0.12, de=0.01, dr={"好奇": -0.10}),
+    "content":     dict(dv=0.10, da=-0.06, de=0.02, dr={"认可": -0.05}),
+    "moved":       dict(dv=0.22, da=0.10, de=0.02, dr={"亲近": -0.18, "安全": -0.10}),
+    "disappointed":dict(dv=-0.20, da=-0.02, de=-0.04, dr={"亲近": 0.10, "认可": 0.08}),
+    "helpless":    dict(dv=-0.12, da=-0.05, de=-0.04, dr={"安全": 0.10, "好奇": 0.05}),
+    "heartache":   dict(dv=-0.02, da=0.08, de=-0.02, dr={"亲近": -0.04, "安全": 0.03}),
+    "stifled":     dict(dv=-0.10, da=0.16, de=-0.02, dr={"安全": 0.06}),
+    "awkward":     dict(dv=-0.04, da=0.14, de=0.00, dr={"认可": 0.10}),
+    "ashamed":     dict(dv=-0.16, da=0.08, de=-0.03, dr={"认可": 0.16, "安全": 0.06}),
+    "lonely":      dict(dv=-0.10, da=-0.03, de=-0.05, dr={"亲近": 0.20}),
+    "envy":        dict(dv=-0.04, da=0.10, de=0.00, dr={"认可": 0.10, "好奇": 0.05}),
+    "awe":         dict(dv=0.10, da=0.16, de=0.00, dr={"好奇": -0.12}),
 }
 
 # ---------------- 心 v4：多条情绪片段 + 慢心境（2026-12-24） ----------------
@@ -211,6 +226,9 @@ EMO_ZH = {
     "scold": "被凶的难受", "reject": "被冷落的委屈", "threat": "害怕", "failure": "挫败",
     "loss": "失落", "calm": "平静", "longing": "想念", "jealous": "吃醋", "guilt": "愧疚",
     "shy": "害羞", "proud": "骄傲", "grateful": "感激", "bored": "无聊",
+    "relief": "松了一口气", "reassured": "安心", "anticipation": "期待", "content": "满足",
+    "moved": "被感动的暖", "disappointed": "失望", "helpless": "无奈", "heartache": "心疼",
+    "stifled": "憋闷", "awkward": "尴尬", "ashamed": "羞愧", "lonely": "孤单", "envy": "羡慕", "awe": "敬畏",
 }
 # 每种情绪片段的半衰期（小时）：高兴/害羞退得快，失落/想念退得慢
 EMO_HALF_H = {
@@ -218,7 +236,89 @@ EMO_HALF_H = {
     "promise": 5.0, "rest": 1.0, "scold": 2.5, "reject": 5.0, "threat": 2.0, "failure": 4.0,
     "loss": 10.0, "calm": 0.5, "longing": 6.0, "jealous": 4.0, "guilt": 5.0, "shy": 1.2,
     "proud": 3.0, "grateful": 4.0, "bored": 1.5,
+    "relief": 1.5, "reassured": 4.0, "anticipation": 1.5, "content": 4.0, "moved": 5.0,
+    "disappointed": 5.0, "helpless": 6.0, "heartache": 4.0, "stifled": 3.0, "awkward": 1.5,
+    "ashamed": 5.0, "lonely": 7.0, "envy": 3.0, "awe": 2.0,
 }
+
+# 心 v5：每种情绪先给一组默认的「在意 / 意外 / 可控 / 谁造成」
+# 顺序：(care 在意, unexpected 意外, control 可控, agency 谁造成: other/self/world/none)
+EMO_DIMS = {
+    "praise": (.80, .20, .50, "other"), "care": (.80, .20, .50, "other"),
+    "intimacy": (.90, .20, .50, "other"), "shared": (.60, .25, .60, "other"),
+    "novelty": (.50, .80, .60, "world"), "success": (.80, .25, .70, "self"),
+    "promise": (.80, .30, .50, "other"), "rest": (.40, .10, .70, "world"),
+    "scold": (.80, .30, .30, "other"), "reject": (.90, .25, .15, "other"),
+    "threat": (.90, .50, .10, "other"), "failure": (.80, .45, .40, "self"),
+    "loss": (.90, .65, .20, "world"), "calm": (.30, .10, .80, "world"),
+    "longing": (.70, .15, .20, "self"), "jealous": (.70, .35, .30, "other"),
+    "guilt": (.90, .25, .30, "self"), "shy": (.50, .45, .40, "self"),
+    "proud": (.80, .20, .70, "self"), "grateful": (.80, .20, .50, "other"),
+    "bored": (.40, .10, .50, "world"),
+    "relief": (.85, .55, .55, "world"), "reassured": (.80, .30, .60, "other"),
+    "anticipation": (.70, .35, .50, "world"), "content": (.60, .10, .80, "world"),
+    "moved": (.90, .45, .30, "other"), "disappointed": (.90, .55, .25, "other"),
+    "helpless": (.80, .40, .10, "world"), "heartache": (.90, .30, .30, "other"),
+    "stifled": (.80, .30, .20, "other"), "awkward": (.60, .60, .40, "self"),
+    "ashamed": (.80, .40, .30, "self"), "lonely": (.80, .20, .20, "world"),
+    "envy": (.60, .30, .40, "other"), "awe": (.60, .90, .20, "world"),
+}
+
+# 情绪的身体质感（只是文字提示，不是医学症状；让 label 之外还有一点“身上哪里在动”）
+EMO_BODY = {
+    "praise": "胸口暖暖的，脸有点热", "care": "胸口软下来，呼吸慢了半拍",
+    "intimacy": "心口发烫，想靠近一点", "shared": "心口亮了一下",
+    "novelty": "眼睛先亮了，呼吸快一点", "success": "肩膀松下来，心口一热",
+    "promise": "心里落稳了", "rest": "眼皮沉下来，肩膀松开",
+    "scold": "胸口一紧，像被刺了一下", "reject": "喉咙发紧，心口凉了半截",
+    "threat": "后背一凉，呼吸变浅", "failure": "胸口闷闷的，脸有点烧",
+    "loss": "胸口空了一块，眼眶发酸", "calm": "呼吸慢慢匀了",
+    "longing": "心口空空的，想说点什么", "jealous": "胃里像被人轻轻拧了一下",
+    "guilt": "胸口沉，喉咙堵", "shy": "脸热起来，耳尖发烫",
+    "proud": "背挺直了，胸口有光", "grateful": "心口暖得发软",
+    "bored": "肩膀塌着，手指无意识地敲", "relief": "胸口一下子松开，长长呼了口气",
+    "reassured": "心落回肚子里", "anticipation": "心口痒痒的，坐不住",
+    "content": "胃和心都暖暖的", "moved": "眼眶一热，鼻尖发酸",
+    "disappointed": "心口往下沉，喉咙干", "helpless": "肩膀卸了力，叹一口气",
+    "heartache": "胸口酸酸软软，像被轻轻捏了一下", "stifled": "胸口堵着一口气，出不来",
+    "awkward": "脸烫，手脚不知道往哪放", "ashamed": "耳朵烧起来，想把自己藏起来",
+    "lonely": "胸口空空的，手有点冷", "envy": "心口痒了一下，又有点酸",
+    "awe": "呼吸停半拍，起了一层鸡皮疙瘩",
+}
+
+
+def _episode_dims(kind, dims=None):
+    """四个小问题：在不在意 / 意不意外 / 可不可控 / 谁造成的。默认随情绪类走。"""
+    d = EMO_DIMS.get(kind) or (.6, .2, .5, "other")
+    out = {"care": float(d[0]), "unexpected": float(d[1]), "control": float(d[2]), "agency": d[3]}
+    if isinstance(dims, dict):
+        for k in ("care", "unexpected", "control"):
+            if dims.get(k) is not None:
+                out[k] = clamp(float(dims[k]), 0.0, 1.0)
+        if dims.get("agency") in ("self", "other", "world", "none"):
+            out["agency"] = dims["agency"]
+    return out
+
+
+def _compound_label(kind, dims):
+    """由四个维度把同一类情绪再分细一点（不堆词；只在这几种明显组合时换名）。"""
+    base = EMO_ZH.get(kind, kind)
+    dv = float(KINDS.get(kind, {}).get("dv", 0.0))
+    care = float(dims.get("care", .6)); unexp = float(dims.get("unexpected", .2))
+    ctrl = float(dims.get("control", .5)); agency = dims.get("agency", "other")
+    if care < 0.27:
+        return ("淡淡的" + base) if dv < 0 else base
+    if dv < 0:
+        if agency == "self" and kind in ("failure", "scold"):
+            return "懊恼"
+        if agency == "world" and ctrl <= 0.22:
+            return "无奈的" + base
+        if agency != "self" and unexp >= 0.68 and ctrl <= 0.42:
+            return "措手不及的" + base
+    elif dv > 0:
+        if unexp >= 0.68 and ctrl <= 0.55:
+            return "惊喜"
+    return base
 
 
 def _parse_dt(s):
@@ -290,7 +390,7 @@ def _mix_label(st, eps=None):
     for e, rem, _age in sorted(eps, key=lambda x: -abs(float(x[0].get("v_peak", 0.0)) * x[1]))[:3]:
         if abs(float(e.get("v_peak", 0.0)) * rem) < 0.025:
             continue
-        nm = EMO_ZH.get(e.get("kind"), e.get("kind", ""))
+        nm = e.get("compound") or EMO_ZH.get(e.get("kind"), e.get("kind", ""))
         if nm and nm not in names:
             names.append(nm)
     if not names:
@@ -314,14 +414,31 @@ def _sync_affect(st, now_dt=None):
     a["v"] = clamp(v, -0.98, 0.98)
     a["a"] = clamp(ar, 0, 1)
     a["label"] = _mix_label(st, eps)
-    a["shades"] = [{"kind": e.get("kind"), "label": EMO_ZH.get(e.get("kind"), e.get("kind")),
-                    "weight": r3(abs(float(e.get("v_peak", 0.0)) * rem))}
+    a["shades"] = [{"kind": e.get("kind"), "label": e.get("compound") or EMO_ZH.get(e.get("kind"), e.get("kind")),
+                    "weight": r3(abs(float(e.get("v_peak", 0.0)) * rem)), "dims": e.get("dims")}
                    for e, rem, _age in sorted(eps, key=lambda x: -abs(float(x[0].get("v_peak", 0.0)) * x[1]))[:3]]
+    _tops = sorted(eps, key=lambda x: -abs(float(x[0].get("v_peak", 0.0)) * x[1]))[:2]
+    a["texture"] = [EMO_BODY[e.get("kind")] for e, _rem, _age in _tops
+                    if e.get("kind") in EMO_BODY and abs(float(e.get("v_peak", 0.0)) * _rem) >= 0.03]
     st["episodes"] = [e for e, rem, _age in eps if rem >= 0.03]
     return a
 
 
 _KIND_HINTS = [
+    ("relief", ["松了口气", "松一口气", "总算放心", "终于放心", "放下心了"]),
+    ("reassured", ["安心", "放心", "踏实", "有你在"]),
+    ("disappointed", ["失望", "白期待", "落空", "没盼到"]),
+    ("helpless", ["无奈", "没办法", "无能为力", "没辙"]),
+    ("heartache", ["心疼", "舍不得", "揪心"]),
+    ("stifled", ["憋闷", "憋屈", "闷得慌", "堵得慌"]),
+    ("awkward", ["尴尬", "社死", "下不来台"]),
+    ("ashamed", ["羞愧", "丢脸", "没脸", "羞耻"]),
+    ("lonely", ["孤单", "孤独", "冷清"]),
+    ("envy", ["羡慕"]),
+    ("awe", ["敬畏", "震撼", "敬佩", "肃然起敬"]),
+    ("moved", ["感动", "被暖到", "好暖心"]),
+    ("anticipation", ["期待", "盼着", "盼着见"]),
+    ("content", ["满足", "知足", "很幸福"]),
     ("longing", ["好久不见", "想你了", "想你", "等你", "什么时候来", "好几天没"]),
     ("jealous", ["别人家的", "别的小鱼", "别的ai", "吃醋", "其他女孩", "她是谁", "喜欢她"]),
     ("guilt", ["对不起", "抱歉", "我错了", "不该", "愧疚", "害你"]),
@@ -552,7 +669,7 @@ def neuro_first_reaction(text, kind, intensity, context=""):
 
 
 # ---------------------------------------------------------------- appraisal
-def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True):
+def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True, dims=None):
     """核心的情绪评估：改情绪/精力/驱力、结算预期、写事件。返回 rpe。"""
     gain = 0.72  # 一次事不会把人掀翻；同样的好事多了会边际递减
     spec = KINDS[kind]
@@ -568,8 +685,10 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True)
         rep = 1.0 / (1.0 + 0.35 * len(same))
     elif spec["dv"] < 0:
         rep = 1.0 + 0.22 * min(3, len(same))
-    v_imp = spec["dv"] * I * gain * edge * rep
-    a_imp = spec["da"] * I * gain * rep
+    dims = _episode_dims(kind, dims)
+    # 四个小维度真的起作用：不在意就轻一些；意外会多一点唤醒；可控低则余温久一点
+    v_imp = spec["dv"] * I * gain * edge * rep * (0.55 + 0.45 * dims["care"])
+    a_imp = spec["da"] * I * gain * rep + 0.035 * dims["unexpected"] * I
     # 小世界模型：在看结果之前先猜「这件事会把心推到哪」
     wm = _ensure_world(st)
     _mv = float(m.get("v", 0.45)); _ma = float(m.get("a", 0.34))
@@ -581,12 +700,14 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True)
     pred_v = clamp(v0 + pred_dv, -0.98, 0.98)
     pred_a = clamp(a0 + pred_da, 0, 1)
     # 85% 是会退的情绪片段，15% 沉进慢心境
-    half_h = EMO_HALF_H.get(kind, 2.0) * (0.8 + 0.4 * I)
+    half_h = EMO_HALF_H.get(kind, 2.0) * (0.8 + 0.4 * I) * (1.15 - 0.30 * dims["control"])
+    comp = _compound_label(kind, dims)
     st["episode_counter"] = int(st.get("episode_counter", 0)) + 1
     st["episodes"].append({
         "id": "emo-%04d" % st["episode_counter"], "kind": kind, "text": (text or "")[:120],
         "intensity": r3(I), "v_peak": r3(v_imp * 0.85), "a_peak": r3(a_imp * 0.85),
         "born": ts(), "half_life_h": r3(half_h), "source": source,
+        "dims": dims, "compound": comp,
     })
     m["v"] = clamp(float(m.get("v", 0.45)) + v_imp * 0.15, -1, 1)
     m["a"] = clamp(float(m.get("a", 0.34)) + a_imp * 0.15, 0, 1)
@@ -642,9 +763,22 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True)
           "neuro_salience": None if nf is None else r3(nf.get("salience", 0.5)),
           "neuro_arousal": None if nf is None else r3(nf.get("arousal", 0.3)),
           "pred_v": r3(pred_v), "pred_a": r3(pred_a),
-          "pred_err_v": r3(_err_v), "pred_err_a": r3(_err_a)}
+          "pred_err_v": r3(_err_v), "pred_err_a": r3(_err_a),
+          "dims": dims, "compound": comp}
     append_line(EVENTS_F, ev)
     return rpe
+
+
+def _dims_from_args(args):
+    """可选：--care 0..1 --unexpected 0..1 --control 0..1 --agency self/other/world/none"""
+    d = {}
+    for k in ("care", "unexpected", "control"):
+        v = getattr(args, k, None)
+        if v is not None:
+            d[k] = v
+    if getattr(args, "agency", None):
+        d["agency"] = args.agency
+    return d or None
 
 
 def cmd_appraise(args):
@@ -656,7 +790,7 @@ def cmd_appraise(args):
         print("不认识的情绪类型：%s（可选：%s）" % (kind, ", ".join(KINDS)))
         return 2
     I = clamp(float(args.intensity), 0.05, 1.0)
-    rpe = do_appraise(st, text, kind, I, about=args.about)
+    rpe = do_appraise(st, text, kind, I, about=args.about, dims=_dims_from_args(args))
     save_state(st)
     a = st["affect"]
     print("情绪评估：%s（%s，强度 %.2f）" % (text[:40], kind, I))
@@ -695,7 +829,7 @@ def cmd_see(args):
     if "?" in text or "？" in text or "吗" in text:
         base += 0.05
     I = clamp(float(args.intensity) if args.intensity is not None else base, 0.05, 1.0)
-    rpe = do_appraise(st, text, kind, I, about=args.about, source="see", remember=True)
+    rpe = do_appraise(st, text, kind, I, about=args.about, source="see", remember=True, dims=_dims_from_args(args))
     # 问题会留在心里（好奇/等待回答）
     if ("?" in text or "？" in text or "吗" in text) and kind == "calm":
         add_wm(st, "主人问：" + text[:60], kind="question", salience=0.62, source="see:question")
@@ -1225,9 +1359,11 @@ def cmd_body(args):
 def cmd_status(args):
     st = load_state()
     a = st["affect"]
-    print("小澜的心 · v4（%s 更新）" % st.get("updated_at"))
+    print("小澜的心 · v5（%s 更新）" % st.get("updated_at"))
     print("情绪：%s｜愉悦 %.2f｜激动 %.2f｜精力 %.0f%%｜基线(%.2f/%.2f)" % (
         a["label"], a["v"], a["a"], a["energy"] * 100, a["baseline"]["v"], a["baseline"]["a"]))
+    if a.get("texture"):
+        print("身上的感觉：" + "；".join(a["texture"]))
     print("驱力（缺得越多越想要）：" + "、".join(
         "%s %.0f%%（%s）" % (k, v["deficit"] * 100, DRIVE_NEED[k]) for k, v in sorted(st["drives"].items(), key=lambda kv: kv[1]["deficit"], reverse=True)))
     show_wm(st)
@@ -1294,7 +1430,7 @@ def cmd_world(args):
 
 # ---------------------------------------------------------------- main
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="mind.py", description="小澜的心 · brain v4")
+    p = argparse.ArgumentParser(prog="mind.py", description="小澜的心 · brain v5")
     p.add_argument("--dir", help="状态目录（默认 ~/.dsh-fish/memory/mind）")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -1310,6 +1446,10 @@ def main(argv=None):
     ap.add_argument("--kind", help="praise/care/intimacy/shared/novelty/success/promise/rest/scold/reject/threat/failure/loss/calm 之一")
     ap.add_argument("--intensity", type=float, default=0.6)
     ap.add_argument("--about", help="对应之前记下的预期")
+    ap.add_argument("--care", type=float, default=None, help="在不在意 0..1")
+    ap.add_argument("--unexpected", type=float, default=None, help="意不意外 0..1")
+    ap.add_argument("--control", type=float, default=None, help="可不可控 0..1")
+    ap.add_argument("--agency", default=None, choices=["self", "other", "world", "none"], help="谁造成的")
 
     at = sub.add_parser("attend", help="把注意力放到某件事/从星图里想起什么")
     at.add_argument("--text", help="正在注意的事")
@@ -1322,6 +1462,10 @@ def main(argv=None):
     se.add_argument("--kind")
     se.add_argument("--intensity", type=float, default=None)
     se.add_argument("--about")
+    se.add_argument("--care", type=float, default=None)
+    se.add_argument("--unexpected", type=float, default=None)
+    se.add_argument("--control", type=float, default=None)
+    se.add_argument("--agency", default=None, choices=["self", "other", "world", "none"])
 
     tc = sub.add_parser("touch", help="刷新「上次跟主人说上话」的时刻（每条主人消息/醒来时调用，不做情绪评估）")
     tc.add_argument("--quiet", action="store_true")

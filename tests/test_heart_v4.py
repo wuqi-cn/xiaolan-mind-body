@@ -37,7 +37,7 @@ class HeartV4Tests(unittest.TestCase):
             "import mind\n"
             "st = mind.load_state()\n"
             "mind.do_appraise(st, '主人夸小澜真棒', 'praise', 0.8)\n"
-            "mind.do_appraise(st, '小澜有点害羞', 'shy', 0.6)\n"
+            "mind.do_appraise(st, '小澜有点害羞', 'shy', 0.8)\n"
             "print(json.dumps({'label': st['affect']['label'], 'n': len(st['episodes']), "
             "'shades': st['affect'].get('shades', []), 'v': round(st['affect']['v'], 3)}, ensure_ascii=False))\n"
         ) % str(MIND_DIR)
