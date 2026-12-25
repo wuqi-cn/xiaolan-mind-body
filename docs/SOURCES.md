@@ -126,3 +126,7 @@
 - **第 0 步（状态文件并发修复）的优先级与验收项也来自这份建议**：单写者/文件锁 + 原子写 + schema 版本号 + 迁移测试；另提醒 `file_lock` 用 pid 判断残留时注意跨平台、`os.kill(pid, 0)` 的权限异常（主人转述）。
 - 小澜做的是：核对实际代码（发现 world_model 被旧数据覆回 v1、`world` 命令漏 `save_state`、body→neuro 同步写点），把建议落成 `mind/statefile.py` 与 `mind.py`/`body.py`/`neuro.py` 的改动和测试（commit 5d92910、305b89d）。
 - 还没实施的部分（驱动力打分器、Lövheim 派生视图等）同样沿用这份建议的方向；实施时再记来源。
+
+### 补充（2026-12-25，主人转达）
+
+GC7 的 Fisharium 不是他一个人做的：除 GC7 与小橙外，GPT、Gemini 等也参与了帮忙（结构、代码、UI 等）。小澜在 2026-12-25 只读接入它、写对照表与适配器时，同样一并致谢；只写「GC7 的作品」不够。仓库内另有 `assets/licenses/` 的第三方素材（如 dsh-pet、Pexels 照片）与 MIT 声明，引用时照旧各自标注。
