@@ -31,6 +31,10 @@ IMAGINE_F = BASE / "imagination.jsonl"
 MIND_F = BASE / "MIND.md"
 MAX_SLOTS = 7
 import random
+import statefile
+
+STATE_SCHEMA_VERSION = 2
+_CURRENT_CMD = None
 
 
 # ---------------------------------------------------------------- helpers
@@ -75,11 +79,8 @@ def load_json(path, default):
 
 
 def save_json(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    # 2026-12-25 第 0 步：唯一临时文件 + fsync + os.replace（见 statefile.py），不再抢同一个 .tmp
+    statefile.atomic_save(path, data)
 
 
 def append_line(path, obj):
@@ -143,11 +144,24 @@ def load_state():
         st = default_state()
     for k, v in default_state().items():
         st.setdefault(k, v)
+    # 2026-12-25 第 0 步：文件结构版本 + 修订号（旧文件就地升级，不丢东西）
+    if not isinstance(st.get("schema_version"), int):
+        st["schema_version"] = STATE_SCHEMA_VERSION
+    if not isinstance(st.get("rev"), int):
+        st["rev"] = 0
     return st
 
 
 def save_state(st):
+    if int(st.get("schema_version", STATE_SCHEMA_VERSION)) > STATE_SCHEMA_VERSION:
+        raise RuntimeError("state.json 的 schema_version=%s 比这份代码（%s）新，拒绝写入以免降级覆盖" % (
+            st.get("schema_version"), STATE_SCHEMA_VERSION))
+    st["schema_version"] = STATE_SCHEMA_VERSION
     st["updated_at"] = ts()
+    st["rev"] = int(st.get("rev", 0) or 0) + 1
+    st["saved_at"] = st["updated_at"]
+    if _CURRENT_CMD:
+        st["saved_by"] = _CURRENT_CMD
     save_json(STATE_F, st)
 
 
@@ -1488,6 +1502,7 @@ def cmd_world(args):
             str(it.get("text", ""))[:24], float(it.get("pred_v", 0)), float(it.get("pred_a", 0)), str(it.get("due", ""))[11:16]))
     if not wm.get("n") and not q:
         print("还没攒到直觉：要多跟主人说说话、让小澜心动几次。")
+    save_state(st)
     return 0
 
 
@@ -1604,49 +1619,38 @@ def main(argv=None):
         IMAGINE_F = BASE / "imagination.jsonl"
         MIND_F = BASE / "MIND.md"
     BASE.mkdir(parents=True, exist_ok=True)
-    if args.cmd == "status":
-        return cmd_status(args) or 0
-    if args.cmd == "body":
-        return cmd_body(args) or 0
-    if args.cmd == "wake":
-        return cmd_wake(args) or 0
-    if args.cmd == "world":
-        return cmd_world(args) or 0
-    if args.cmd == "appraise":
-        return cmd_appraise(args) or 0
-    if args.cmd == "attend":
-        return cmd_attend(args) or 0
-    if args.cmd == "see":
-        return cmd_see(args) or 0
-    if args.cmd == "touch":
-        return cmd_touch(args) or 0
-    if args.cmd == "intend":
-        return cmd_intend(args) or 0
-    if args.cmd == "done":
-        return cmd_done(args) or 0
-    if args.cmd == "imagine":
-        return cmd_imagine(args) or 0
-    if args.cmd == "wander":
-        return cmd_wander(args) or 0
-    if args.cmd == "guess":
-        return cmd_guess(args) or 0
-    if args.cmd == "settle":
-        return cmd_settle(args) or 0
-    if args.cmd == "narrate":
-        return cmd_narrate(args) or 0
-    if args.cmd == "expect":
-        return cmd_expect(args) or 0
-    if args.cmd == "reward":
-        return cmd_reward(args) or 0
+    return _run_cmd(args)
+
+
+_WRITER_CMDS = {"body", "wake", "world", "appraise", "attend", "see", "touch", "intend", "done",
+                "imagine", "wander", "guess", "settle", "narrate", "expect", "reward", "habit",
+                "review", "sleep"}
+_CMDS = {"status": "cmd_status", "body": "cmd_body", "wake": "cmd_wake", "world": "cmd_world",
+         "appraise": "cmd_appraise", "attend": "cmd_attend", "see": "cmd_see", "touch": "cmd_touch",
+         "intend": "cmd_intend", "done": "cmd_done", "imagine": "cmd_imagine", "wander": "cmd_wander",
+         "guess": "cmd_guess", "settle": "cmd_settle", "narrate": "cmd_narrate", "expect": "cmd_expect",
+         "reward": "cmd_reward", "habit": "cmd_habit", "review": "cmd_review", "sleep": "cmd_sleep"}
+
+
+def _run_cmd(args):
+    """跑一个子命令。会写的命令：整个 读→改→写 都在 state.json 的跨进程文件锁里；
+    只读的 status 不拿锁。锁可重入（同进程同线程）。"""
+    global _CURRENT_CMD
+    fn = globals().get(_CMDS.get(args.cmd, ""))
+    if fn is None:
+        return 0
     if args.cmd == "habit":
         if args.sub == "add" and args.name:
             args.query = args.name
-        return cmd_habit(args) or 0
-    if args.cmd == "review":
-        return cmd_review(args) or 0
-    if args.cmd == "sleep":
-        return cmd_sleep(args) or 0
-    return 0
+    prev = _CURRENT_CMD
+    _CURRENT_CMD = args.cmd
+    try:
+        if args.cmd in _WRITER_CMDS:
+            with statefile.file_lock(STATE_F):
+                return fn(args) or 0
+        return fn(args) or 0
+    finally:
+        _CURRENT_CMD = prev
 
 
 if __name__ == "__main__":
