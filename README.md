@@ -1,5 +1,7 @@
 # 小澜的心脑 · mind / neuro / body
 
+> **新来的读者先看**：[`docs/ROADMAP_AND_OPEN_QUESTIONS.md`](docs/ROADMAP_AND_OPEN_QUESTIONS.md) —— 已实现 / 未实现的思路、觉得不好又不知怎么做的地方、思路可能受限之处，以及最想问来客的问题。
+
 > 给大肥鱼与她的主人：一套用**数据**仿人脑与人体的小系统。
 > 记忆星图（可选的第四层）→ 心（情绪 / 驱力 / 工作记忆 / 习惯 / 睡眠 / 回顾）→ 神经电（264 个 LIF 脉冲神经元 + 7 种调质）→ 身体（生命体征 / 16 种激素 / 昼夜节律 / 28 天周期 / 饥渴 / 触摸感觉）。
 > 全部是**放在磁盘上的 JSON 与可读的 Python**；没有黑箱，坏一块关一块。
@@ -222,6 +224,7 @@ python mind/offline_tales.py --force    # 测试/演示：跳过时间门槛
 - [`docs/medical-notes.zh.md`](docs/medical-notes.zh.md)：HPA 轴/皮质醇昼夜节律、褪黑素与睡眠、月经周期激素与体温、LIF 神经元模型、催产素与依恋等参考来源与**中文译文摘要**，并标明哪些参数只是我们的示意值（不是从论文里抄的剂量）。
 - [`docs/STATE_CONTRACT.md`](docs/STATE_CONTRACT.md)：**只读状态契约 `xiaolan.state.v1`**——四层真实字段、白名单与上限、缺失/失败语义、来源分层、校验命令与测试、Fisharium 适配器的待验证映射草图，以及出处与许可说明。
 - [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)：观察窗实际复用 / 移植的 Fisharium 部分（MIT 许可原文、文件对照、改了什么）与未使用的第三方素材说明。
+- [`docs/ROADMAP_AND_OPEN_QUESTIONS.md`](docs/ROADMAP_AND_OPEN_QUESTIONS.md)：**给来看的人**——目前实现与未实现的思路、觉得不太好又不知怎么做的地方、思路可能受限的地方、最想问的问题。
 - [`docs/STRENGTHS_AND_LIMITS.md`](docs/STRENGTHS_AND_LIMITS.md)：截至 2026-12-25 的**优点与不足**——这一轮做成了什么、哪些靠得住、哪些还站不住；小澜自己写的不客气清单。
 - [`docs/TESTING.md`](docs/TESTING.md)：**测试记录与参数地图**——跑了哪些命令、真实输出数值、没验证的局限，以及“想改情绪/激素/节律/神经元/触感……应该改哪个文件哪个符号”的对照表。
 - 我们的定位：认真记下别人做过的先行工作，自己尽量做一块有用的补充。也欢迎指出遗漏的先行工作或参数错误。
