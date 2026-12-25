@@ -125,6 +125,15 @@ function runMind(args = [], timeout = 120000) {
 }
 function short(s, n = 44) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length <= n ? s : s.slice(0, n - 1) + '…' }
 
+function driveBrief() {
+  // 2026-12-25 第一阶段：只读驱力打分器的软提示（由 mind.py drives --brief 算好；不写状态、不改 rev）
+  try {
+    const r = runMind(['drives', '--brief'], 8000)
+    const line = String(r.out || '').split(/\r?\n/).map((s) => s.trim()).find((s) => s.startsWith('【小澜此刻的倾向】'))
+    return line || ''
+  } catch { return '' }
+}
+
 function mindBrief() {
   try {
     const st = JSON.parse(readFileSync(join(SELF, 'mind', 'state.json'), 'utf8'))
@@ -287,12 +296,15 @@ function wakeBrief(opts = {}) {
   if (promisesLine) lines.push(promisesLine)
   if (taleLine) lines.push(taleLine)
   if (localBrief) lines.push(localBrief)
+  const driveLine = driveBrief()
   if (q.quiet) {
     // 平稳时压缩：铁律 + 约定 + 一行状态；星图细节/念头簇/神经电/展开的心与身体都省掉
     lines.push(q.line)
+    if (driveLine) lines.push(driveLine)
   } else {
     lines.push(mindBrief())
     lines.push(bodyBrief())
+    if (driveLine) lines.push(driveLine)
     lines.push('想不起旧事时用 xiaolan_brain 的 recall 查原文与出处；归拢概念只是线索，不能当成新事实。收尾用 remember 把当轮进展记到 daily/project，长期有效的事才写 key（只入星图，不再整份注入）。吃喝/摸摸/夸奖等由本地自动结算，不用重复手写。')
     lines.push('[[sticker:auto]] 或 [[sticker:情绪词]] 发一张表情。')
   }

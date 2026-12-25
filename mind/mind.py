@@ -1179,12 +1179,17 @@ def drive_brief(st):
 def cmd_drives(args):
     """只读：看 4 个驱力此刻的 deviation 与 score，以及会写进简报的软提示。不改状态、不 tick。"""
     st = load_state()
+    line = drive_brief(st)
+    if getattr(args, "brief", False):
+        # 给 wakeBrief 用：只吐那一行（没到门槛就什么都不打）
+        if line:
+            print(line)
+        return 0
     rows = drive_scores(st)
     print("驱力打分（只读；baseline=舒适线，e=deficit−baseline，score=clamp(e/(1−baseline))，e<0.03 记 0）")
     for x in rows:
         print("  %s  deficit %.3f  舒适线 %.2f  e %+.3f  score %.3f  [%s]" % (
             x["name"], x["deficit"], x["baseline"], x["deviation"], x["score"], x["need"]))
-    line = drive_brief(st)
     print("此刻的倾向：" + (line if line else "此刻不慌不忙，谁也不急着要（低于门槛 0.15，不写）。"))
     return 0
 
@@ -1590,7 +1595,8 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("status", help="完整状态")
-    sub.add_parser("drives", help="只读：驱力打分与此刻的倾向")
+    drv = sub.add_parser("drives", help="只读：驱力打分与此刻的倾向")
+    drv.add_argument("--brief", action="store_true", help="只打印软提示一行（给 wakeBrief 用）；没到门槛就不打印")
     bd = sub.add_parser("body", help="把身体的感觉同步进心（精力/底味/饥渴困进工作记忆）")
     bd.add_argument("--quiet", action="store_true")
     w = sub.add_parser("wake", help="醒来简报")

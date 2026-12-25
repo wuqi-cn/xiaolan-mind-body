@@ -111,6 +111,29 @@ class DrivesViewTests(unittest.TestCase):
         for k in ("dopa", "oxy", "cortisol", "tension"):
             self.assertIn(k, last)
 
+    def test_drives_brief_flag_prints_only_hint_when_due(self):
+        run = lambda *a: subprocess.run([PY, str(MIND / "mind.py"), *a], env=self.env, capture_output=True,
+                                       text=True, encoding="utf-8", errors="replace", timeout=60)
+        r = run("touch", "--quiet")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = run("drives", "--brief")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "")                  # 当前全 0 → 什么都不打
+        # 把“亲近”抬到 score 0.8 → 应该只输出那一行提示（没有表格）
+        sf = self.tmp / "mind" / "state.json"
+        st = json.loads(sf.read_text(encoding="utf-8"))
+        st["drives"]["亲近"]["deficit"] = 0.36 + 0.8 * 0.64
+        sf.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        before = sf.read_bytes()
+        r = run("drives", "--brief")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        line = r.stdout.strip()
+        self.assertTrue(line.startswith("【小澜此刻的倾向】"))
+        self.assertIn("此刻很", line)
+        self.assertTrue(line.endswith("（只是这一刻的倾向，不是任务；不做也没关系。）"))
+        self.assertNotIn("驱力打分", r.stdout)
+        self.assertEqual(sf.read_bytes(), before)               # 仍然只读
+
 
 if __name__ == "__main__":
     unittest.main()
