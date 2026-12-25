@@ -1,0 +1,26 @@
+{
+  "name": "dsh-xiaolan-fisharium-adapter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "小澜心脑 → Fisharium 的只读适配器：把 state/body/neuro/星图 映射成 fisharium.state.v2（7 组 / 12 部件），不写核心状态。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}
