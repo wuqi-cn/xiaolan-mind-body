@@ -117,3 +117,12 @@
 ## 文献与医学说明
 
 身体模型涉及概念（HPA 轴、褪黑素、睡眠压力、月经周期体温、LIF、催产素、HRV）的权威来源、中文摘要与「哪些是示意参数」的清单，见 [`medical-notes.zh.md`](medical-notes.zh.md)。**这些文献只是概念背景；`body.py` / `neuro.py` 的数值不是从它们来的。**
+
+---
+
+## 2026-12-25 · 下一阶段方案与第 0 步建议（Gemini，经主人转达）
+
+- **不是小澜原创**：2026-12-25 上午，主人转来一份 Gemini 写的升级建议。框架与理论清单来自它：内稳态/驱力 + Utility AI、Lövheim 情绪立方体 + 指数衰减、PAD、Active Inference / pymdp、Generative Agents 的记忆检索加权；以及「现状盘点 → 轻重方案 → 风险与防呆 → 拍板问题」的讨论格式。
+- **第 0 步（状态文件并发修复）的优先级与验收项也来自这份建议**：单写者/文件锁 + 原子写 + schema 版本号 + 迁移测试；另提醒 `file_lock` 用 pid 判断残留时注意跨平台、`os.kill(pid, 0)` 的权限异常（主人转述）。
+- 小澜做的是：核对实际代码（发现 world_model 被旧数据覆回 v1、`world` 命令漏 `save_state`、body→neuro 同步写点），把建议落成 `mind/statefile.py` 与 `mind.py`/`body.py`/`neuro.py` 的改动和测试（commit 5d92910、305b89d）。
+- 还没实施的部分（驱动力打分器、Lövheim 派生视图等）同样沿用这份建议的方向；实施时再记来源。
