@@ -118,7 +118,9 @@ class NightGateAndAutoSleepTests(unittest.TestCase):
                 refreshed = datetime.strptime(mind_state["body"]["last_interaction"], "%Y-%m-%d %H:%M:%S")
                 self.assertLess(abs((datetime.now() - refreshed).total_seconds()), 30)
 
-    def test_goodnight_inside_window_sleeps_and_respects_8h_gate(self):
+    def test_goodnight_inside_window_schedules_sleep_instead_of_instant(self):
+        # 2026-12-25 改：晚安不是立刻断电。autosettle 只写“今晚说过晚安”的标记；
+        # 真正的睡下由 pet_bridge 在安静 GOODNIGHT_GRACE_MIN 分钟后做（见 live 的 pet_bridge.py）。
         for now in ("2026-12-23 21:00:00", "2026-12-23 23:30:00", "2026-12-24 02:00:00", "2026-12-24 03:59:59"):
             with self.subTest(now=now), tempfile.TemporaryDirectory() as td:
                 env = make_env(Path(td), now=now)
@@ -128,14 +130,14 @@ class NightGateAndAutoSleepTests(unittest.TestCase):
                 gn = [a for a in summary["actions"] if a.get("do") == "goodnight"]
                 self.assertEqual(len(gn), 1)
                 self.assertTrue(gn[0].get("night"))
-                self.assertFalse(gn[0]["auto_sleep"]["started"])
-                self.assertIn("gate:", gn[0]["auto_sleep"]["reason"])
-                body = load_json(Path(env["XIAOLAN_BODY_DIR"]) / "body_state.json")
-                self.assertTrue(body["clock"]["sleeping"])
-                self.assertTrue(body["clock"].get("sleep_since"))
+                self.assertEqual(gn[0].get("scheduled"), "pet_bridge:quiet-then-sleep")
+                self.assertNotIn("auto_sleep", gn[0])
+                body_file = Path(env["XIAOLAN_BODY_DIR"]) / "body_state.json"
+                # 不立刻躺下：没被碰过身体就连状态文件都没有；若有也必须还是醒着
+                self.assertTrue((not body_file.exists()) or (not load_json(body_file)["clock"].get("sleeping")))
                 flag = Path(env["XIAOLAN_AUTO_GOODNIGHT"]).read_text(encoding="utf-8")
                 self.assertEqual(flag, now)
-                # 8h 硬门槛：SLEEP.md 没有被自动巩固改写
+                # 还没睡，就不该有自动巩固改写 SLEEP.md
                 self.assertEqual(sleep_md.read_text(encoding="utf-8"), "recent-sleep-content\n")
                 self.assertFalse((Path(env["XIAOLAN_MIND_DIR"]) / "sleep_auto.lock").exists())
 
@@ -149,28 +151,26 @@ class NightGateAndAutoSleepTests(unittest.TestCase):
             os.utime(sleep_md, (old_t, old_t))
 
             t0 = time.time()
-            summary = autosettle(env, "晚安")
+            r = run([PY, str(AUTOSETTLE_PY), "--auto-sleep-only"], env, cwd=MIND)
             self.assertLess(time.time() - t0, 15.0)
-            gn = [a for a in summary["actions"] if a.get("do") == "goodnight"][0]
-            self.assertTrue(gn.get("night"))
-            self.assertTrue(gn["auto_sleep"]["started"], gn)
-            # goodnight 立刻返回，不阻塞在 sleep 上；之后异步子进程写 SLEEP.md
+            self.assertEqual(r.returncode, 0, r.stderr)
+            info = json.loads(r.stdout.strip().splitlines()[-1])
+            self.assertTrue(info["started"], info)
+            # --auto-sleep-only 立刻返回，不阻塞在 sleep 上；之后异步子进程写 SLEEP.md
             self.assertTrue(wait_for(lambda: "睡前巩固" in sleep_md.read_text(encoding="utf-8")), "auto sleep never wrote SLEEP.md")
             self.assertTrue(wait_for(lambda: not (mind_dir / "sleep_auto.lock").exists()), "lock not released")
             first_content = sleep_md.read_text(encoding="utf-8")
             self.assertEqual(first_content.count("睡前巩固"), 1)
-            body = load_json(Path(env["XIAOLAN_BODY_DIR"]) / "body_state.json")
-            self.assertTrue(body["clock"]["sleeping"])  # 巩固不叫醒身体
             first_mtime = sleep_md.stat().st_mtime_ns
 
-            # 立即再说一次晚安：SLEEP.md 刚写 <8h，不重复跑
+            # 立即再触发一次：SLEEP.md 刚写 <8h，不重复跑
             env2 = dict(env)
             env2["XIAOLAN_AUTOSETTLE_NOW"] = "2026-12-23 22:01:00"
             time.sleep(0.05)
-            summary2 = autosettle(env2, "晚安")
-            gn2 = [a for a in summary2["actions"] if a.get("do") == "goodnight"][0]
-            self.assertFalse(gn2["auto_sleep"]["started"])
-            self.assertIn("gate:", gn2["auto_sleep"]["reason"])
+            r2 = run([PY, str(AUTOSETTLE_PY), "--auto-sleep-only"], env2, cwd=MIND)
+            info2 = json.loads(r2.stdout.strip().splitlines()[-1])
+            self.assertFalse(info2["started"])
+            self.assertIn("gate:", info2["reason"])
             time.sleep(0.5)
             self.assertEqual(sleep_md.read_text(encoding="utf-8"), first_content)
             self.assertEqual(sleep_md.stat().st_mtime_ns, first_mtime)
@@ -185,10 +185,10 @@ class NightGateAndAutoSleepTests(unittest.TestCase):
             os.utime(sleep_md, (old_t, old_t))
             lock = mind_dir / "sleep_auto.lock"
             lock.write_text("held-by-other", encoding="utf-8")
-            summary = autosettle(env, "晚安")
-            gn = [a for a in summary["actions"] if a.get("do") == "goodnight"][0]
-            self.assertFalse(gn["auto_sleep"]["started"])
-            self.assertEqual(gn["auto_sleep"]["reason"], "locked")
+            r = run([PY, str(AUTOSETTLE_PY), "--auto-sleep-only"], env, cwd=MIND)
+            info = json.loads(r.stdout.strip().splitlines()[-1])
+            self.assertFalse(info["started"])
+            self.assertEqual(info["reason"], "locked")
             time.sleep(0.5)
             self.assertEqual(sleep_md.read_text(encoding="utf-8"), "old-sleep-content\n")
             self.assertTrue(lock.exists())  # 不擅自删掉别人刚拿的锁
@@ -197,9 +197,9 @@ class NightGateAndAutoSleepTests(unittest.TestCase):
             os.utime(lock, (stale, stale))
             env2 = dict(env)
             env2["XIAOLAN_AUTOSETTLE_NOW"] = "2026-12-23 22:02:00"
-            summary2 = autosettle(env2, "晚安")
-            gn2 = [a for a in summary2["actions"] if a.get("do") == "goodnight"][0]
-            self.assertTrue(gn2["auto_sleep"]["started"], gn2)
+            r2 = run([PY, str(AUTOSETTLE_PY), "--auto-sleep-only"], env2, cwd=MIND)
+            info2 = json.loads(r2.stdout.strip().splitlines()[-1])
+            self.assertTrue(info2["started"], info2)
             self.assertTrue(wait_for(lambda: "睡前巩固" in sleep_md.read_text(encoding="utf-8")))
             self.assertTrue(wait_for(lambda: not lock.exists()))
 

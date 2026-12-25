@@ -375,12 +375,12 @@ def apply_actions(actions, text_for_appraise, dry=False):
                     continue
                 GOODNIGHT_F.parent.mkdir(parents=True, exist_ok=True)
                 GOODNIGHT_F.write_text(gn_now.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
-                # 说完晚安就真的让身子睡下（桥接早上会按作息叫醒；醒来时也会把睡着的那段按睡着补算）
-                rc, out = call_module(body_mod, ["sleep"])
-                rc = 0
-                auto = maybe_auto_mind_sleep()
-                results.append({"do": "goodnight", "rc": rc, "night": True, "auto_sleep": auto,
-                                "out": ("goodnight flag written; " + out)[:200]})
+                # 晚安不是立刻断电：先留一点说话的时间。pet_bridge 看到这个标记后，
+                # 等最后一条消息安静 GOODNIGHT_GRACE_MIN 分钟（最多 GOODNIGHT_MAX_MIN 分钟）才真的睡下，
+                # 那时再由它调 --auto-sleep-only 做夜间巩固。
+                results.append({"do": "goodnight", "rc": 0, "night": True,
+                                "scheduled": "pet_bridge:quiet-then-sleep",
+                                "out": "goodnight flag written; sleep scheduled after quiet grace"})
                 continue
             else:
                 continue
