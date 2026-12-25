@@ -7,6 +7,8 @@
 import argparse, hashlib, json, math, os, re, sys, time
 from datetime import datetime
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import statefile
 import numpy as np
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -160,10 +162,8 @@ def load_json(p, d):
 
 
 def save_json(p, obj):
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(p.suffix + ".tmp")
-    json.dump(obj, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    os.replace(tmp, p)
+    # 2026-12-25 第 0 步：唯一临时文件 + fsync + os.replace（statefile.atomic_save）
+    statefile.atomic_save(p, obj)
 
 
 # ---------------------------------------------------------------- network
@@ -255,6 +255,7 @@ def load_state():
 
 def save_state(st):
     st["updated"] = ts()
+    st["rev"] = int(st.get("rev", 0) or 0) + 1
     save_json(STATE_F, st)
 
 
@@ -447,7 +448,8 @@ def main(argv=None):
     sub.add_parser("status", help="看此刻的调质、权重与最近试验")
     args = p.parse_args(argv)
     if args.cmd == "trial":
-        cmd_trial(args)
+        with statefile.file_lock(STATE_F):
+            cmd_trial(args)
     elif args.cmd == "status":
         cmd_status(args)
     return 0

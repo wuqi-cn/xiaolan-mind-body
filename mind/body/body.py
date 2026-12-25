@@ -7,6 +7,8 @@
 import argparse, json, math, os, sys
 from datetime import datetime, timedelta
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import statefile
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -111,11 +113,8 @@ def load_json(p, d):
 
 
 def save_json(p, obj):
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(p.suffix + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, p)
+    # 2026-12-25 第 0 步：唯一临时文件 + fsync + os.replace（statefile.atomic_save）
+    statefile.atomic_save(p, obj)
 
 
 def default_state():
@@ -300,19 +299,28 @@ def advance(st, minutes, end_dt=None, quiet=True, persist=True):
 
 
 def save_state(st):
+    st["rev"] = int(st.get("rev", 0) or 0) + 1
     save_json(STATE_F, st)
-    # 同步共享调质给神经电（如果神经层已经存在）
+
+
+def sync_neuro_shared(st):
+    """把共享调质写给神经电——只在 neuro 自己的锁里写，调用时 body 锁必须已释放（避免嵌套死锁）。"""
     try:
-        if not os.environ.get("XIAOLAN_BODY_DIR") and NEURO_STATE.exists():
+        if os.environ.get("XIAOLAN_BODY_DIR") or not NEURO_STATE.exists():
+            return False
+        with statefile.file_lock(NEURO_STATE):
             ns = load_json(NEURO_STATE, {})
             if ns and isinstance(ns.get("modulators"), dict):
                 for m in SHARED:
-                    if m in st["hormones"]:
+                    if m in st.get("hormones", {}):
                         ns["modulators"][m] = r3(clamp(st["hormones"][m], 0.02, 0.98))
                 ns["updated"] = ts()
+                ns["rev"] = int(ns.get("rev", 0) or 0) + 1
                 save_json(NEURO_STATE, ns)
+                return True
     except Exception:
         pass
+    return False
 
 
 def idle_minutes(st):
@@ -591,26 +599,39 @@ def main(argv=None):
     bf.add_argument("--dry-run", action="store_true", help="只回放并打印，不写状态、不写日志")
     bf.add_argument("--state-dir", default="", help="明确指定状态目录（默认读 XIAOLAN_BODY_DIR 或真身目录）")
     args = p.parse_args(argv)
-    if args.cmd == "tick":
-        cmd_tick(args)
-    elif args.cmd == "status":
-        cmd_status(args)
-    elif args.cmd == "event":
-        cmd_event(args)
-    elif args.cmd == "eat":
-        cmd_eat(args)
-    elif args.cmd == "drink":
-        cmd_drink(args)
-    elif args.cmd == "touch":
-        cmd_touch(args)
-    elif args.cmd == "sleep":
-        cmd_sleep(args)
-    elif args.cmd == "wake":
-        cmd_wake(args)
-    elif args.cmd == "backfill-sleep":
+    if args.cmd == "backfill-sleep":
         return cmd_backfill_sleep(args)
-    return 0
+    writers = {"tick", "event", "eat", "drink", "touch", "sleep", "wake"}
 
+    def _dispatch():
+        if args.cmd == "tick":
+            cmd_tick(args)
+        elif args.cmd == "status":
+            cmd_status(args)
+        elif args.cmd == "event":
+            cmd_event(args)
+        elif args.cmd == "eat":
+            cmd_eat(args)
+        elif args.cmd == "drink":
+            cmd_drink(args)
+        elif args.cmd == "touch":
+            cmd_touch(args)
+        elif args.cmd == "sleep":
+            cmd_sleep(args)
+        elif args.cmd == "wake":
+            cmd_wake(args)
+
+    if args.cmd in writers:
+        with statefile.file_lock(STATE_F):
+            _dispatch()
+        # body 锁已释放；调质同步单独去拿 neuro 的锁写（分锁，不嵌套）
+        try:
+            sync_neuro_shared(load_state())
+        except Exception:
+            pass
+    else:
+        _dispatch()
+    return 0
 
 if __name__ == "__main__":
     sys.exit(main())
