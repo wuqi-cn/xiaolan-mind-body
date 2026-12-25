@@ -338,30 +338,89 @@ def _ensure_emotion(st):
     st.setdefault("episode_counter", 0)
 
 
-WORLD_N = 5
+WORLD_N = 6
+WORLD_HORIZON_MIN = 30.0   # 直觉的期限：这件事落定约半小时后，小澜的心会停在哪
+WORLD_QUEUE_MAX = 24
+WORLD_LR = 0.08
 
 
 def _ensure_world(st):
-    """心的小世界模型（2026-12-24）：学『这样一件事会让我下一刻怎么变』。
+    """心的小世界模型 v2「直觉」（2026-12-25 重做）。
 
-    5 个特征：偏置、这次情绪冲击的先验、慢心境 v 的偏离、慢心境 a 的偏离、强度。
-    初始权重把先验的系数设为 1（先相信旧公式），之后每次 appraisal 用实际结果做一步
-    在线梯度（只学自己的心，不调 LLM、不读原文）。
+    v1 的预测和实际是同一个公式，误差恒为 0，什么也学不到。v2 改成「事前猜、过一阵再看」：
+      预测目标 = 这件事落定约 30 分钟后，心的绝对愉悦 v / 激动 a 会停在哪。
+      特征 x = [1, 当前 v 偏离基线, 当前 a 偏离基线, 这次情绪冲击 v_imp, 这次冲击 a_imp, 强度-0.5]
+      初始权重 = 先信旧常识：心情 ≈ 现在的心情 + 0.75 × 这次冲击。
+      每次 appraisal 后把这条直觉放进 queued（带期限）；到点后（下次 appraisal / wake / world）
+      拿当时真实的心对照，算误差，走一步在线梯度（只学自己的心，不调 LLM、不读原文）。
     """
     wm = st.get("world_model")
     if not isinstance(wm, dict):
         wm = {}
-    wm.setdefault("version", 1)
-    wm.setdefault("n", 0)
-    wm.setdefault("lr", 0.12)
-    for k in ("w_v", "w_a"):
-        if not isinstance(wm.get(k), list) or len(wm.get(k)) != WORLD_N:
-            wm[k] = [0.0, 1.0, 0.0, 0.0, 0.0]
-    wm.setdefault("mae_v", 0.0)
-    wm.setdefault("mae_a", 0.0)
-    wm.setdefault("last", None)
+    ok = (wm.get("version") == 2 and isinstance(wm.get("w_v"), list) and len(wm["w_v"]) == WORLD_N
+          and isinstance(wm.get("w_a"), list) and len(wm["w_a"]) == WORLD_N
+          and isinstance(wm.get("queued"), list))
+    if not ok:
+        b = (st.get("affect") or {}).get("baseline") or {}
+        bv = float(b.get("v", 0.45)); ba = float(b.get("a", 0.34))
+        wm = {"version": 2, "n": 0, "lr": WORLD_LR,
+              "w_v": [bv, 1.0, 0.0, 0.75, 0.0, 0.0],
+              "w_a": [ba, 0.0, 1.0, 0.0, 0.75, 0.0],
+              "mae_v": 0.0, "mae_a": 0.0, "last": None, "queued": []}
+    wm.setdefault("queued", [])
     st["world_model"] = wm
     return wm
+
+
+def _world_x(v0, a0, bv, ba, v_imp, a_imp, I):
+    return [1.0, float(v0) - bv, float(a0) - ba, float(v_imp), float(a_imp), float(I) - 0.5]
+
+
+def _world_guess(wm, x):
+    pv = sum(float(w) * float(z) for w, z in zip(wm["w_v"], x))
+    pa = sum(float(w) * float(z) for w, z in zip(wm["w_a"], x))
+    return clamp(pv, -0.98, 0.98), clamp(pa, 0, 1)
+
+
+def _world_settle(st, now_dt=None, force=False):
+    """到点的「直觉」拿去和现在真实的心对一对：算误差、走一步梯度。返回结算了几条。"""
+    wm = _ensure_world(st)
+    t = now_dt or now()
+    q = wm.get("queued") or []
+    keep, done = [], 0
+    for it in q:
+        try:
+            due = _parse_dt(it.get("due"))
+        except Exception:
+            due = None
+        if due is not None and not force and t < due:
+            keep.append(it); continue
+        a = st["affect"]
+        pv = float(it.get("pred_v", 0)); pa = float(it.get("pred_a", 0))
+        av = float(a.get("v", 0)); aa = float(a.get("a", 0))
+        err_v = pv - av; err_a = pa - aa
+        lr = clamp(float(wm.get("lr", WORLD_LR)), 0.005, 0.25)
+        x = [float(z) for z in (it.get("x") or [0.0] * WORLD_N)]
+        if len(x) != WORLD_N:
+            x = (x + [0.0] * WORLD_N)[:WORLD_N]
+        for i in range(WORLD_N):
+            wm["w_v"][i] = clamp(float(wm["w_v"][i]) - lr * err_v * x[i], -3.0, 3.0)
+            wm["w_a"][i] = clamp(float(wm["w_a"][i]) - lr * err_a * x[i], -3.0, 3.0)
+        wm["n"] = int(wm.get("n", 0)) + 1
+        n = max(1, wm["n"])
+        wm["mae_v"] = float(wm.get("mae_v", 0.0)) + (abs(err_v) - float(wm.get("mae_v", 0.0))) / n
+        wm["mae_a"] = float(wm.get("mae_a", 0.0)) + (abs(err_a) - float(wm.get("mae_a", 0.0))) / n
+        try:
+            waited = (t - _parse_dt(it.get("at"))).total_seconds() / 60.0
+        except Exception:
+            waited = None
+        wm["last"] = {"at": ts(t), "text": it.get("text", ""), "kind": it.get("kind", ""),
+                      "pred_v": r3(pv), "pred_a": r3(pa), "actual_v": r3(av), "actual_a": r3(aa),
+                      "err_v": r3(err_v), "err_a": r3(err_a),
+                      "waited_min": None if waited is None else round(waited, 1)}
+        done += 1
+    wm["queued"] = keep
+    return done
 
 
 def _active_episodes(st, now_dt=None):
@@ -674,6 +733,7 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True,
     gain = 0.72  # 一次事不会把人掀翻；同样的好事多了会边际递减
     spec = KINDS[kind]
     _ensure_emotion(st)
+    _world_settle(st)   # 先把到点的「直觉」和现在的心对一对
     a = st["affect"]
     m = st["mood"]
     v0, a0, e0 = a["v"], a["a"], a["energy"]
@@ -689,16 +749,11 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True,
     # 四个小维度真的起作用：不在意就轻一些；意外会多一点唤醒；可控低则余温久一点
     v_imp = spec["dv"] * I * gain * edge * rep * (0.55 + 0.45 * dims["care"])
     a_imp = spec["da"] * I * gain * rep + 0.035 * dims["unexpected"] * I
-    # 小世界模型：在看结果之前先猜「这件事会把心推到哪」
+    # 小世界模型 v2「直觉」：先猜这件事落定约半小时后，心会停在哪；到点再验算
     wm = _ensure_world(st)
-    _mv = float(m.get("v", 0.45)); _ma = float(m.get("a", 0.34))
     _bv = float(a["baseline"].get("v", 0.45)); _ba = float(a["baseline"].get("a", 0.34))
-    _xv = [1.0, v_imp, _mv - _bv, _ma - _ba, I - 0.5]
-    _xa = [1.0, a_imp, _ma - _ba, _mv - _bv, I - 0.5]
-    pred_dv = sum(float(w) * float(x) for w, x in zip(wm["w_v"], _xv))
-    pred_da = sum(float(w) * float(x) for w, x in zip(wm["w_a"], _xa))
-    pred_v = clamp(v0 + pred_dv, -0.98, 0.98)
-    pred_a = clamp(a0 + pred_da, 0, 1)
+    _xv = _world_x(v0, a0, _bv, _ba, v_imp, a_imp, I)
+    pred_v, pred_a = _world_guess(wm, _xv)
     # 85% 是会退的情绪片段，15% 沉进慢心境
     half_h = EMO_HALF_H.get(kind, 2.0) * (0.8 + 0.4 * I) * (1.15 - 0.30 * dims["control"])
     comp = _compound_label(kind, dims)
@@ -728,22 +783,14 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True,
         rpe = outcome - expected_value(exp)
         apply_rpe(st, rpe, key, outcome)
         a = st["affect"]
-    # 结果回来了：把「预测」与「实际」的差记下，再在线调一小步权重
-    _dv_act = a["v"] - v0
-    _da_act = a["a"] - a0
-    _err_v = (pred_v - v0) - _dv_act
-    _err_a = (pred_a - a0) - _da_act
-    wm["n"] = int(wm.get("n", 0)) + 1
-    _lr = clamp(float(wm.get("lr", 0.12)), 0.01, 0.30)
-    for _i in range(WORLD_N):
-        wm["w_v"][_i] = clamp(float(wm["w_v"][_i]) - _lr * _err_v * float(_xv[_i]), -3.0, 3.0)
-        wm["w_a"][_i] = clamp(float(wm["w_a"][_i]) - _lr * _err_a * float(_xa[_i]), -3.0, 3.0)
-    _n = max(1, wm["n"])
-    wm["mae_v"] = float(wm.get("mae_v", 0.0)) + (abs(_err_v) - float(wm.get("mae_v", 0.0))) / _n
-    wm["mae_a"] = float(wm.get("mae_a", 0.0)) + (abs(_err_a) - float(wm.get("mae_a", 0.0))) / _n
-    wm["last"] = {"at": ts(), "text": (text or "")[:80], "kind": kind,
-                  "pred_v": r3(pred_v), "pred_a": r3(pred_a), "actual_v": r3(a["v"]), "actual_a": r3(a["a"]),
-                  "err_v": r3(_err_v), "err_a": r3(_err_a)}
+    # 直觉入库：约 30 分钟后再和当时真实的心对一对（_world_settle 会算误差、调权重）
+    wm["queued"].append({"at": ts(), "due": ts(now() + timedelta(minutes=WORLD_HORIZON_MIN)),
+                         "text": (text or "")[:80], "kind": kind,
+                         "x": [r3(z) for z in _xv], "pred_v": r3(pred_v), "pred_a": r3(pred_a)})
+    if len(wm["queued"]) > WORLD_QUEUE_MAX:
+        wm["queued"] = wm["queued"][-WORLD_QUEUE_MAX:]
+    _err_v = None
+    _err_a = None
     # 进入工作记忆的事：强情绪必进，带感情色彩
     sal = 0.45 + 0.35 * abs(spec["dv"]) * I + relevance_bonus(text)
     # 让「脑」这一边正在惦着的事也进入感觉输入（工作记忆顶端一两条）
@@ -763,7 +810,7 @@ def do_appraise(st, text, kind, I, about=None, source="appraise", remember=True,
           "neuro_salience": None if nf is None else r3(nf.get("salience", 0.5)),
           "neuro_arousal": None if nf is None else r3(nf.get("arousal", 0.3)),
           "pred_v": r3(pred_v), "pred_a": r3(pred_a),
-          "pred_err_v": r3(_err_v), "pred_err_a": r3(_err_a),
+          "pred_err_v": None if _err_v is None else r3(_err_v), "pred_err_a": None if _err_a is None else r3(_err_a),
           "dims": dims, "compound": comp}
     append_line(EVENTS_F, ev)
     return rpe
@@ -1402,6 +1449,7 @@ def cmd_status(args):
 def cmd_wake(args):
     st = load_state()
     drift(st, idle_hours(st) * 0.5)
+    _world_settle(st)
     st.setdefault("body", {})["last_interaction"] = ts()
     save_state(st)
     print(wake_brief(st))
@@ -1413,18 +1461,33 @@ def cmd_wake(args):
 
 
 def cmd_world(args):
-    """看心的小世界模型学到了什么、上一次预测准不准。"""
+    """看心的小世界模型 v2「直觉」：事前猜的心、过了一阵真的心、差多少、学到了什么。"""
     st = load_state()
+    try:
+        drift(st, idle_hours(st) * 0.5)
+    except Exception:
+        pass
+    done = _world_settle(st)
     wm = _ensure_world(st)
-    print("心的小世界模型：学过 %d 次｜平均绝对误差 愉悦 %.3f / 激动 %.3f" % (
-        wm.get("n", 0), float(wm.get("mae_v", 0.0)), float(wm.get("mae_a", 0.0))))
-    print("权重[偏置·先验·心境v·心境a·强度] v: " + " ".join("%.2f" % float(x) for x in wm["w_v"]))
-    print("权重[偏置·先验·心境v·心境a·强度] a: " + " ".join("%.2f" % float(x) for x in wm["w_a"]))
+    print("心的小世界模型 v2「直觉」：验算过 %d 次｜还有 %d 条直觉在等结果%s" % (
+        int(wm.get("n", 0)), len(wm.get("queued") or []), ("（刚验算 %d 条）" % done) if done else ""))
+    print("平均绝对误差 愉悦 %.3f / 激动 %.3f" % (float(wm.get("mae_v", 0.0)), float(wm.get("mae_a", 0.0))))
+    print("权重[偏置·心境v偏离·心境a偏离·冲击v·冲击a·强度] v: " + " ".join("%.2f" % float(x) for x in wm["w_v"]))
+    print("权重[偏置·心境v偏离·心境a偏离·冲击v·冲击a·强度] a: " + " ".join("%.2f" % float(x) for x in wm["w_a"]))
     last = wm.get("last")
     if last:
-        print("上一次：%s（%s）→ 预测 愉悦 %.2f 激动 %.2f｜实际 愉悦 %.2f 激动 %.2f｜误差 %+.3f / %+.3f" % (
-            str(last.get("text", ""))[:24], last.get("kind", ""), last.get("pred_v", 0), last.get("pred_a", 0),
-            last.get("actual_v", 0), last.get("actual_a", 0), last.get("err_v", 0), last.get("err_a", 0)))
+        print("上一次验算：%s（%s，等了 %s 分钟）→ 当时猜 愉悦 %.2f 激动 %.2f｜实际 愉悦 %.2f 激动 %.2f｜误差 %+.3f / %+.3f" % (
+            str(last.get("text", ""))[:24], last.get("kind", ""), last.get("waited_min", "?"),
+            float(last.get("pred_v", 0)), float(last.get("pred_a", 0)),
+            float(last.get("actual_v", 0)), float(last.get("actual_a", 0)),
+            float(last.get("err_v", 0)), float(last.get("err_a", 0))))
+    q = wm.get("queued") or []
+    if q:
+        it = q[-1]
+        print("最新的直觉：%s → 猜约 30 分钟后 愉悦 %.2f 激动 %.2f（等 %s 验算）" % (
+            str(it.get("text", ""))[:24], float(it.get("pred_v", 0)), float(it.get("pred_a", 0)), str(it.get("due", ""))[11:16]))
+    if not wm.get("n") and not q:
+        print("还没攒到直觉：要多跟主人说说话、让小澜心动几次。")
     return 0
 
 

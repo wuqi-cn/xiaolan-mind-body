@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""心的小世界模型（2026-12-24）：先预测这件事会把 v/a 推到哪里，再看实际误差并在线校准。"""
+"""心的小世界模型 v2「直觉」（2026-12-25）：事前猜「过约半小时心会停在哪」，到点再和真实的心对照、在线校准。"""
 import json
 import os
 import shutil
@@ -31,7 +31,7 @@ class WorldModelTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + "\n" + r.stderr)
         return json.loads(r.stdout.strip().splitlines()[-1])
 
-    def test_first_forecast_matches_actual(self):
+    def test_intuition_is_queued_not_judged_immediately(self):
         code = (
             "import sys, json\n"
             "sys.path.insert(0, r'%s')\n"
@@ -39,35 +39,42 @@ class WorldModelTests(unittest.TestCase):
             "st = mind.load_state()\n"
             "mind.do_appraise(st, '主人夸小澜真棒', 'praise', 0.8)\n"
             "wm = st['world_model']\n"
-            "ev = [json.loads(x) for x in mind.EVENTS_F.read_text(encoding='utf-8').splitlines() if x.strip()][-1]\n"
-            "print(json.dumps({'n': wm['n'], 'err_v': ev['pred_err_v'], 'err_a': ev['pred_err_a'], "
-            "'pred_v': ev['pred_v'], 'v_after': ev['v_after'], 'mae_v': wm['mae_v'], 'mae_a': wm['mae_a']}, ensure_ascii=False))\n"
+            "print(json.dumps({'n': wm['n'], 'queued': len(wm['queued']), 'pred_v': wm['queued'][0]['pred_v'], "
+            "'pred_a': wm['queued'][0]['pred_a'], 'has_due': bool(wm['queued'][0].get('due')), 'xlen': len(wm['queued'][0]['x'])}, ensure_ascii=False))\n"
         ) % str(MIND_DIR)
         d = self._run(code)
-        self.assertEqual(d["n"], 1)
-        self.assertLess(abs(d["err_v"]), 0.005)
-        self.assertLess(abs(d["err_a"]), 0.005)
-        self.assertAlmostEqual(d["pred_v"], d["v_after"], places=3)
-        self.assertLess(d["mae_v"], 0.01)
+        self.assertEqual(d["n"], 0)            # 还没到点，不算验算
+        self.assertEqual(d["queued"], 1)
+        self.assertTrue(d["has_due"])
+        self.assertEqual(d["xlen"], 6)
+        self.assertTrue(-1.0 <= d["pred_v"] <= 1.0)
+        self.assertTrue(0.0 <= d["pred_a"] <= 1.0)
 
-    def test_model_keeps_learning_and_stays_bounded(self):
+    def test_intuition_settles_after_due_and_learns(self):
         code = (
             "import sys, json\n"
+            "from datetime import datetime, timedelta\n"
             "sys.path.insert(0, r'%s')\n"
             "import mind\n"
             "st = mind.load_state()\n"
-            "for k, t, I in [('praise','夸',.8), ('scold','凶',.7), ('shy','害羞',.6), ('care','关心',.7)]:\n"
-            "    mind.do_appraise(st, t, k, I)\n"
-            "wm = st['world_model']\n"
-            "print(json.dumps({'n': wm['n'], 'wv': wm['w_v'], 'wa': wm['w_a'], 'mae_v': wm['mae_v'], 'mae_a': wm['mae_a']}, ensure_ascii=False))\n"
+            "w0 = list(st.get('world_model', {}).get('w_v', []))\n"
+            "mind.do_appraise(st, '主人夸小澜真棒', 'praise', 0.8)\n"
+            "wm = st['world_model']; w1 = list(wm['w_v'])\n"
+            "due = mind._parse_dt(wm['queued'][0]['due'])\n"
+            "done = mind._world_settle(st, due + timedelta(minutes=1))\n"
+            "print(json.dumps({'done': done, 'n': wm['n'], 'queued': len(wm['queued']), 'mae_v': wm['mae_v'], "
+            "'mae_a': wm['mae_a'], 'w_before': w0, 'w_after': w1, 'w_learned': wm['w_v'], "
+            "'bounded': all(-3.0 <= x <= 3.0 for x in wm['w_v'] + wm['w_a']), 'last': wm['last']}, ensure_ascii=False))\n"
         ) % str(MIND_DIR)
         d = self._run(code)
-        self.assertEqual(d["n"], 4)
-        self.assertTrue(all(-3.0 <= x <= 3.0 for x in d["wv"] + d["wa"]))
-        self.assertLess(d["mae_v"], 0.05)
-        self.assertLess(d["mae_a"], 0.05)
+        self.assertEqual(d["done"], 1)
+        self.assertEqual(d["n"], 1)
+        self.assertEqual(d["queued"], 0)
+        self.assertTrue(d["bounded"])
+        self.assertIsNotNone(d["last"])
+        self.assertGreater(d["mae_v"] + d["mae_a"], 0.0)   # 真的对过答案，有非零误差
 
-    def test_world_cli(self):
+    def test_world_cli_shows_waiting_and_settled(self):
         code = (
             "import sys, json, io, contextlib\n"
             "sys.path.insert(0, r'%s')\n"
@@ -75,11 +82,17 @@ class WorldModelTests(unittest.TestCase):
             "st = mind.load_state(); mind.do_appraise(st, '夸', 'praise', .6); mind.save_state(st)\n"
             "buf = io.StringIO()\n"
             "with contextlib.redirect_stdout(buf): mind.main(['world'])\n"
-            "print(json.dumps({'out': buf.getvalue()}, ensure_ascii=False))\n"
+            "first = buf.getvalue()\n"
+            "st = mind.load_state(); st['world_model']['queued'][0]['due'] = '2000-01-01 00:00:00'; mind.save_state(st)\n"
+            "buf2 = io.StringIO()\n"
+            "with contextlib.redirect_stdout(buf2): mind.main(['world'])\n"
+            "print(json.dumps({'first': first, 'second': buf2.getvalue()}, ensure_ascii=False))\n"
         ) % str(MIND_DIR)
         d = self._run(code)
-        self.assertIn("心的小世界模型", d["out"])
-        self.assertIn("学过 1 次", d["out"])
+        self.assertIn("心的小世界模型", d["first"])
+        self.assertIn("等结果", d["first"])
+        self.assertIn("验算过 1 次", d["second"])
+        self.assertIn("上一次验算", d["second"])
 
 
 if __name__ == "__main__":
