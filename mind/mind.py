@@ -1112,6 +1112,83 @@ def top_drive_text(st):
     return "此刻不慌不忙，谁也不急着要"
 
 
+# ---------------------------------------------------------------- 第一阶段：只读驱力打分
+DRIVE_DEADBAND = 0.03
+DRIVE_SHOW_MIN = 0.15
+DRIVE_TOP2_MIN = 0.5
+DRIVE_TOP2_GAP = 0.15
+
+
+def drive_scores(st):
+    """只读：4 个驱力的「设定点 → 偏差 → 0~1 打分」（2026-12-25 主人拍板）。
+
+    baseline 当舒适线；e = deficit − baseline；e < 0.03 的死区记 0；
+    score = clamp(e / (1 − baseline), 0, 1)。不写状态、不 tick、不 save。
+    返回按 score 从高到低（同分按 deficit，再按 DRIVES 顺序）。
+    """
+    rows = []
+    for name in DRIVES:
+        d = (st.get("drives") or {}).get(name) or {}
+        try:
+            deficit = clamp(float(d.get("deficit", 0.0)), 0.0, 1.0)
+        except Exception:
+            deficit = 0.0
+        try:
+            base = clamp(float(d.get("baseline", 0.0)), 0.0, 0.99)
+        except Exception:
+            base = 0.0
+        e = deficit - base
+        raw = clamp(e / (1.0 - base), 0.0, 1.0) if e > 0 else 0.0
+        score = raw if e >= DRIVE_DEADBAND else 0.0
+        rows.append({"name": name, "need": DRIVE_NEED.get(name, name), "deficit": r3(deficit),
+                     "baseline": r3(base), "deviation": r3(e), "score": r3(score), "raw_score": r3(raw)})
+    rows.sort(key=lambda x: (-x["score"], -x["deficit"], DRIVES.index(x["name"])))
+    return rows
+
+
+def drive_picks(st):
+    """只读：谁够格写进简报。top1 需 ≥0.15；top2 还要 ≥0.5 且与 top1 差 ≤0.15。"""
+    rows = drive_scores(st)
+    if not rows or rows[0]["score"] < DRIVE_SHOW_MIN:
+        return []
+    picks = [rows[0]]
+    if (len(rows) > 1 and rows[1]["score"] >= DRIVE_TOP2_MIN
+            and rows[0]["score"] - rows[1]["score"] <= DRIVE_TOP2_GAP):
+        picks.append(rows[1])
+    return picks
+
+
+def drive_brief(st):
+    """醒来简报里的一行软提示（只读）。低于门槛返回空串；不带数字，留退路。"""
+    picks = drive_picks(st)
+    if not picks:
+        return ""
+    top = picks[0]
+    t = top["score"]
+    if t >= 0.66:
+        s = "此刻很%s，这股劲挺明显的。" % top["need"]
+    elif t >= 0.35:
+        s = "此刻有点%s。" % top["need"]
+    else:
+        s = "此刻隐约%s，淡淡的。" % top["need"]
+    if len(picks) > 1:
+        s += "还有一点%s。" % picks[1]["need"]
+    return "【小澜此刻的倾向】" + s + "（只是这一刻的倾向，不是任务；不做也没关系。）"
+
+
+def cmd_drives(args):
+    """只读：看 4 个驱力此刻的 deviation 与 score，以及会写进简报的软提示。不改状态、不 tick。"""
+    st = load_state()
+    rows = drive_scores(st)
+    print("驱力打分（只读；baseline=舒适线，e=deficit−baseline，score=clamp(e/(1−baseline))，e<0.03 记 0）")
+    for x in rows:
+        print("  %s  deficit %.3f  舒适线 %.2f  e %+.3f  score %.3f  [%s]" % (
+            x["name"], x["deficit"], x["baseline"], x["deviation"], x["score"], x["need"]))
+    line = drive_brief(st)
+    print("此刻的倾向：" + (line if line else "此刻不慌不忙，谁也不急着要（低于门槛 0.15，不写）。"))
+    return 0
+
+
 # ---------------------------------------------------------------- expectation / reward
 def cmd_expect(args):
     st = load_state()
@@ -1513,6 +1590,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("status", help="完整状态")
+    sub.add_parser("drives", help="只读：驱力打分与此刻的倾向")
     bd = sub.add_parser("body", help="把身体的感觉同步进心（精力/底味/饥渴困进工作记忆）")
     bd.add_argument("--quiet", action="store_true")
     w = sub.add_parser("wake", help="醒来简报")
@@ -1625,7 +1703,7 @@ def main(argv=None):
 _WRITER_CMDS = {"body", "wake", "world", "appraise", "attend", "see", "touch", "intend", "done",
                 "imagine", "wander", "guess", "settle", "narrate", "expect", "reward", "habit",
                 "review", "sleep"}
-_CMDS = {"status": "cmd_status", "body": "cmd_body", "wake": "cmd_wake", "world": "cmd_world",
+_CMDS = {"status": "cmd_status", "drives": "cmd_drives", "body": "cmd_body", "wake": "cmd_wake", "world": "cmd_world",
          "appraise": "cmd_appraise", "attend": "cmd_attend", "see": "cmd_see", "touch": "cmd_touch",
          "intend": "cmd_intend", "done": "cmd_done", "imagine": "cmd_imagine", "wander": "cmd_wander",
          "guess": "cmd_guess", "settle": "cmd_settle", "narrate": "cmd_narrate", "expect": "cmd_expect",

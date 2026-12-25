@@ -291,7 +291,8 @@ def advance(st, minutes, end_dt=None, quiet=True, persist=True):
     # history 采样（最近 600 条）
     v = st["vitals"]; hh = st["hormones"]
     st["history"].append({"at": st["updated"], "hr": v["心率"], "temp": v["体温"], "glucose": v["血糖"], "sleepy": st["_sleepy"],
-                          "cortisol": hh["皮质醇"], "oxy": hh["催产素"], "dopa": hh["多巴胺"], "mel": hh["褪黑素"], "est": hh["雌激素"], "prog": hh["孕激素"], "tension": r3(st["tension"])})
+                          "cortisol": hh["皮质醇"], "oxy": hh["催产素"], "dopa": hh["多巴胺"], "mel": hh["褪黑素"], "est": hh["雌激素"], "prog": hh["孕激素"], "tension": r3(st["tension"]),
+                          "norad": hh["去甲肾上腺素"], "sero": hh["血清素"]})
     st["history"] = st["history"][-600:]
     if persist:
         save_state(st)
