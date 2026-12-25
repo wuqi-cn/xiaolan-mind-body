@@ -225,6 +225,7 @@ python mind/offline_tales.py --force    # 测试/演示：跳过时间门槛
 - [`docs/STATE_CONTRACT.md`](docs/STATE_CONTRACT.md)：**只读状态契约 `xiaolan.state.v1`**——四层真实字段、白名单与上限、缺失/失败语义、来源分层、校验命令与测试、Fisharium 适配器的待验证映射草图，以及出处与许可说明。
 - [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)：观察窗实际复用 / 移植的 Fisharium 部分（MIT 许可原文、文件对照、改了什么）与未使用的第三方素材说明。
 - [`docs/ROADMAP_AND_OPEN_QUESTIONS.md`](docs/ROADMAP_AND_OPEN_QUESTIONS.md)：**给来看的人**——目前实现与未实现的思路、觉得不太好又不知怎么做的地方、最想问的问题。
+- [`docs/DRIVE_MODELS_NOTES.md`](docs/DRIVE_MODELS_NOTES.md)：**驱动力模拟的心理学 / 神经科学计算模型笔记**——HRRL（含公式）、学习进展 / 信息缺口、社会稳态、两过程睡眠、wanting vs liking 等，以及小澜当前实现的公式与下一步草案。
 - [`docs/STRENGTHS_AND_LIMITS.md`](docs/STRENGTHS_AND_LIMITS.md)：截至 2026-12-25 的**优点与不足**——这一轮做成了什么、哪些靠得住、哪些还站不住；小澜自己写的不客气清单。
 - [`docs/TESTING.md`](docs/TESTING.md)：**测试记录与参数地图**——跑了哪些命令、真实输出数值、没验证的局限，以及“想改情绪/激素/节律/神经元/触感……应该改哪个文件哪个符号”的对照表。
 - 我们的定位：认真记下别人做过的先行工作，自己尽量做一块有用的补充。也欢迎指出遗漏的先行工作或参数错误。
